@@ -576,6 +576,7 @@ class Req:
             n = int(self.h.headers.get('Content-Length') or 0)
             if n > 1 << 20:
                 raise ApiError(413, 'Request too large.')
+            self.body_read = True
             try:
                 v = json.loads(self.h.rfile.read(n) or b'{}') if n else {}
             except ValueError:
@@ -684,9 +685,12 @@ class Handler(BaseHTTPRequestHandler):
                     if not d or d['disabled']:
                         raise ApiError(401, 'This device is not signed in to the relay (or was removed).')
                     req.device = d
-                return self.send(200, fn(ctx, req, *mm.groups()), req=req)
+                result = fn(ctx, req, *mm.groups())
+                self.drain(req)
+                return self.send(200, result, req=req)
             raise ApiError(404, 'Not found.')
         except ApiError as e:
+            self.drain(req)
             self.send(e.status, dict({'error': e.message}, **e.extra), req=req)
         except (BrokenPipeError, ConnectionResetError):
             self.close_connection = True
@@ -696,6 +700,16 @@ class Handler(BaseHTTPRequestHandler):
                 self.send(500, {'error': 'Relay error: %s' % e})
             except OSError:
                 pass
+
+    def drain(self, req):
+        """Read a request body the handler did not use, so the next request on a kept-alive connection starts clean."""
+        if getattr(req, 'body_read', False) or self.close_connection:
+            return
+        n = int(self.headers.get('Content-Length') or 0)
+        if 0 < n <= 1 << 20:
+            self.rfile.read(n)
+        elif n:
+            self.close_connection = True
 
     def do_GET(self):
         self.handle_any('GET')
