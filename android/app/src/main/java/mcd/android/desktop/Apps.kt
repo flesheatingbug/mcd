@@ -132,7 +132,7 @@ fun ContainersApp(desk: Desk, win: Win) {
         val id = c.getString("id")
         val running = c.optString("state") == "running"
         val paused = c.optString("state") == "paused"
-        fun doIt(a: String) = scope.act(desk, "${c.optString("name")}: $a", after = { cs.reload() }) { desk.session.post("/api/docker/action", "id" to id, "action" to a) }
+        fun doIt(a: String) { scope.act(desk, "${c.optString("name")}: $a", after = { cs.reload() }) { desk.session.post("/api/docker/action", "id" to id, "action" to a) } }
         val items = mutableListOf<Pair<String, () -> Unit>>()
         if (!running && !paused) items += "Start" to { doIt("start") }
         if (running) { items += "Stop" to { doIt("stop") }; items += "Restart" to { doIt("restart") }; items += "Pause" to { doIt("pause") } }
@@ -155,7 +155,7 @@ fun ContainersApp(desk: Desk, win: Win) {
         if (tab == "containers") LoadBox(cs, Modifier.weight(1f)) { j ->
             val all = j.optJSONArray("containers")?.objects() ?: emptyList()
             if (all.isEmpty()) Message("No containers on this host.", Modifier.fillMaxSize())
-            val groups = all.groupBy { it.optString("project").takeIf { p -> p.isNotEmpty() && p != "null" } ?: "" }.toSortedMap(compareBy { if (it.isEmpty()) "￿" else it })
+            val groups = all.groupBy { it.optString("project").takeIf { p -> p.isNotEmpty() && p != "null" } ?: "" }.toSortedMap(compareBy<String> { if (it.isEmpty()) "\uFFFF" else it })
             LazyColumn(Modifier.fillMaxSize()) {
                 for ((proj, list) in groups) {
                     item(key = "h$proj") { Header(if (proj.isEmpty()) "Other containers" else "$proj (compose)") }
@@ -216,7 +216,7 @@ fun ServicesApp(desk: Desk, win: Win) {
                     ListRow(name.removeSuffix(".service"), s.optString("description"), Icons.Default.SettingsApplications,
                         when (active) { "active" -> GREEN; "failed" -> RED; else -> GREY }, trailing = "${s.optString("sub")}${s.optString("enabled").let { if (it.isEmpty()) "" else "\n$it" }}",
                         onClick = {
-                            fun doIt(a: String) = scope.act(desk, "$name: $a", after = { list.reload() }) { desk.session.post("/api/services/action", "name" to name, "action" to a) }
+                            fun doIt(a: String) { scope.act(desk, "$name: $a", after = { list.reload() }) { desk.session.post("/api/services/action", "name" to name, "action" to a) } }
                             act = Actions(name, "${s.optString("description")}\n$active (${s.optString("sub")}), ${s.optString("enabled").ifEmpty { "static" }}", listOf(
                                 "Status" to { desk.open("logs", mapOf("kind" to "status", "id" to name, "title" to "Status: $name")) },
                                 "Journal" to { desk.open("logs", mapOf("kind" to "journal", "id" to name, "title" to "Journal: $name")) },
@@ -276,7 +276,7 @@ fun MonitorApp(desk: Desk, win: Win) {
                     items(procs, key = { it.getInt("pid") }) { p ->
                         ListRow(p.optString("name"), "${p.getInt("pid")} · ${p.optString("user")} · ${p.optString("cmd").take(120)}", Icons.Default.Memory,
                             trailing = "%.1f %%\n%s".format(p.optDouble("cpu"), size(p.optLong("rss"))), onClick = {
-                                fun sig(s: String) = scope.act(desk, "Sent $s to ${p.getInt("pid")}") { desk.session.post("/api/processes/signal", "pid" to p.getInt("pid"), "signal" to s) }
+                                fun sig(s: String) { scope.act(desk, "Sent $s to ${p.getInt("pid")}") { desk.session.post("/api/processes/signal", "pid" to p.getInt("pid"), "signal" to s) } }
                                 act = Actions("${p.optString("name")} (${p.getInt("pid")})", p.optString("cmd"), listOf(
                                     "End (TERM)" to { sig("term") }, "Kill" to { sig("kill") }, "Stop" to { sig("stop") }, "Continue" to { sig("cont") }, "Hang up (HUP)" to { sig("hup") }))
                             })
@@ -352,9 +352,11 @@ fun SoftwareApp(desk: Desk, win: Win) {
     val updates = rememberLoad(desk.account, tab == "updates") { if (tab == "updates") desk.session.get("/api/packages/upgradable") else JSONObject() }
     val found = rememberLoad(desk.account, search) { if (search.isNotBlank()) desk.session.get("/api/packages/search", mapOf("q" to search), cache = false) else JSONObject() }
 
-    fun run(action: String, names: List<String> = emptyList()) = scope.act(desk) {
-        job = desk.session.io { c ->
-            c.post("/api/packages/action", JSONObject().put("action", action).put("names", org.json.JSONArray(names)))
+    fun run(action: String, names: List<String> = emptyList()) {
+        scope.act(desk) {
+            job = desk.session.io { c ->
+                c.post("/api/packages/action", JSONObject().put("action", action).put("names", org.json.JSONArray(names)))
+            }
         }
     }
 
@@ -502,7 +504,7 @@ fun UsersApp(desk: Desk, win: Win) {
                     val tags = listOfNotNull(if (a.optBoolean("admin")) "administrator" else null, if (a.optBoolean("docker")) "docker" else null,
                         if (a.optBoolean("locked")) "locked" else null, if (name == j.optString("you")) "you" else null).joinToString(" · ")
                     ListRow(a.optString("full_name").ifEmpty { name }, "$name · ${a.optString("home")}${if (tags.isEmpty()) "" else " · $tags"}", Icons.Default.Person, onClick = {
-                        fun set(k: String, v: Boolean) = scope.act(desk, "Changed $name", after = { list.reload() }) { desk.session.post("/api/users/set", "name" to name, k to v) }
+                        fun set(k: String, v: Boolean) { scope.act(desk, "Changed $name", after = { list.reload() }) { desk.session.post("/api/users/set", "name" to name, k to v) } }
                         val items = mutableListOf<Pair<String, () -> Unit>>("Change password…" to {
                             ask = Ask("New password for $name", "Password", yes = "Change", password = true) { pw ->
                                 scope.act(desk, "Password changed") { desk.session.post("/api/users/password", "name" to name, "password" to pw) }
@@ -576,8 +578,8 @@ fun SettingsApp(desk: Desk, win: Win) {
                 KeyValue("Agent", "mcd ${ag?.optString("version")} (protocol ${ag?.optInt("protocol")})")
                 ag?.optJSONObject("update")?.let { u -> if (u.optBoolean("available")) KeyValue("Update", "mcd ${u.optString("latest")} is available for this host") }
                 i.optJSONObject("account")?.let { a -> KeyValue("Acting as", "${a.optString("current")}${if (a.optBoolean("admin")) " (administrator)" else ""}") }
-                val f = i.optJSONObject("features")
-                KeyValue("Features", f?.keys()?.asSequence()?.filter { k -> f.opt(k).let { it == true || (it is String && it.isNotEmpty()) } }?.joinToString(", ") ?: "")
+                val f = i.optJSONObject("features") ?: JSONObject()
+                KeyValue("Features", f.keys().asSequence().filter { k -> f.opt(k).let { it == true || (it is String && it.isNotEmpty()) } }.joinToString(", "))
                 HorizontalDivider(Modifier.padding(vertical = 10.dp))
                 KeyValue("This phone", desk.session.host.let { h -> if (h.relayUrl != null) "via relay ${h.relayUrl.substringAfter("://")}" else "direct to ${h.address}" })
                 KeyValue("Certificate", desk.session.host.fingerprint)

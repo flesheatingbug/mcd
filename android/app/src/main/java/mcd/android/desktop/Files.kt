@@ -213,7 +213,7 @@ fun FilesApp(desk: Desk, win: Win) {
                             icon, if (dir) Color(0xFF3584E4) else MaterialTheme.colorScheme.onSurfaceVariant,
                             selected = clip?.first == e.getString("path"), onClick = { activate(e) }, onLong = { menuFor = e })
                         DropdownMenu(menuFor == e, { menuFor = null }) {
-                            fun item(t: String, f: () -> Unit) = DropdownMenuItem({ Text(t) }, { menuFor = null; f() })
+                            @Composable fun item(t: String, f: () -> Unit) = DropdownMenuItem({ Text(t) }, { menuFor = null; f() })
                             item("Open") { activate(e) }
                             if (!dir) {
                                 item("Open With Phone App") { openLocal(e) }
