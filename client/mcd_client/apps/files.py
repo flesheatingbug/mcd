@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QFileDialog, QHBoxLayout, QInp
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from .. import tasks, theme
+from .. import osdeps
 from ..config import CACHE_DIR
 from ..wm import AppWindow
 
@@ -67,7 +68,7 @@ class LocalEdits(QObject):
     def open(self, host_path, notify):
         d = os.path.join(CACHE_DIR, 'open', self.session.hc['id'], hashlib.sha1(host_path.encode()).hexdigest()[:12])
         os.makedirs(d, exist_ok=True)
-        local = os.path.join(d, posixpath.basename(host_path))
+        local = os.path.join(d, osdeps.safe_filename(posixpath.basename(host_path)))
 
         def done(_r, err):
             if err:
@@ -385,11 +386,11 @@ class FilesApp(AppWindow):
         sel = [e for e in self.selected() if e['type'] == 'file']
         if not sel:
             return
-        folder = QFileDialog.getExistingDirectory(self, 'Download to', os.path.expanduser('~/Downloads'))
+        folder = QFileDialog.getExistingDirectory(self, 'Download to', osdeps.downloads_dir())
         if not folder:
             return
         for e in sel:
-            dest = os.path.join(folder, e['name'])
+            dest = os.path.join(folder, osdeps.safe_filename(e['name']))
             self.notify('Downloading %s…' % e['name'])
             tasks.run(lambda e=e, d=dest: self.session.api.download(e['path'], d),
                       lambda _r, err, n=e['name']: self.error(err) if err else self.notify('Downloaded %s' % n), self)

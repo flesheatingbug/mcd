@@ -7,6 +7,8 @@ import time
 from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtWidgets import QDialog, QDialogButtonBox, QFormLayout, QLabel, QLineEdit, QVBoxLayout
 
+from .config import CONFIG_DIR
+
 _SCRYPT = dict(n=2 ** 14, r=8, p=1, dklen=32, maxmem=64 * 1024 * 1024)
 
 
@@ -60,7 +62,7 @@ class SetPasswordDialog(QDialog):
         lay = QVBoxLayout(self)
         lay.addWidget(QLabel('This password is asked when the client starts (and after it locks itself when idle).\n'
                              'It protects this computer\'s access to your hosts. There is no way to recover it:\n'
-                             'if you forget it, delete ~/.config/mcd and pair your hosts again.'))
+                             'if you forget it, delete %s and pair your hosts again.' % CONFIG_DIR))
         f = QFormLayout()
         self.cur = QLineEdit()
         self.cur.setEchoMode(QLineEdit.Password)

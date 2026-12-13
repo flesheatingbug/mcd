@@ -1,27 +1,8 @@
 """This client's settings (shared by the tray window and each drawn desktop's Settings app)."""
-import os
-import sys
-
 from PySide6.QtWidgets import QCheckBox, QComboBox, QFormLayout, QHBoxLayout, QLabel, QMessageBox, QPushButton, QSpinBox, QWidget
 
 from . import lock as lockmod
-
-AUTOSTART = os.path.join(os.environ.get('XDG_CONFIG_HOME') or os.path.expanduser('~/.config'), 'autostart', 'mcd-client.desktop')
-
-
-def autostart_enabled():
-    return os.path.exists(AUTOSTART)
-
-
-def set_autostart(on):
-    if on:
-        os.makedirs(os.path.dirname(AUTOSTART), exist_ok=True)
-        exe = os.environ.get('MCD_CLIENT_EXEC') or ('%s -m mcd_client' % sys.executable)
-        with open(AUTOSTART, 'w') as f:
-            f.write('[Desktop Entry]\nType=Application\nName=Mirror Clone Desktop\nExec=%s --background\n'
-                    'Icon=computer\nX-GNOME-Autostart-enabled=true\nX-KDE-autostart-after=panel\n' % exe)
-    elif os.path.exists(AUTOSTART):
-        os.unlink(AUTOSTART)
+from .osdeps import autostart_enabled, set_autostart  # noqa: F401 (also used by other modules)
 
 
 RES_LABELS = [('window', 'Follow the window'), ('fullscreen', 'Full screen'), ('1280x720', '1280 × 720'),

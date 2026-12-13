@@ -21,6 +21,8 @@ def main(argv=None):
     app.setApplicationName('mcd-client')
     app.setApplicationDisplayName('Mirror Clone Desktop')
     app.setDesktopFileName('mcd-client')
+    from . import osdeps
+    osdeps.setup_app(app)
     from .manager import Controller
     ctl = Controller(app, cfg)
     if not ctl.claim_instance(a.open):

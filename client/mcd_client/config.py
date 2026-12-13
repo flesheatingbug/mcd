@@ -1,11 +1,13 @@
-"""Saved hosts, client settings and the offline snapshot cache (all under the user's XDG folders)."""
+"""Saved hosts, client settings and the offline snapshot cache (XDG folders on Linux, %APPDATA% on Windows)."""
 import json
 import os
 import secrets
 import tempfile
 
-CONFIG_DIR = os.path.join(os.environ.get('XDG_CONFIG_HOME') or os.path.expanduser('~/.config'), 'mcd')
-CACHE_DIR = os.path.join(os.environ.get('XDG_CACHE_HOME') or os.path.expanduser('~/.cache'), 'mcd')
+from . import osdeps
+
+CONFIG_DIR = osdeps.config_dir()
+CACHE_DIR = osdeps.cache_dir()
 
 DEFAULTS = {
     'resolution': 'window',      # 'window' (follow the window), 'fullscreen', or 'WxH'
@@ -23,7 +25,7 @@ DEFAULTS = {
 def _write(path, data):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path))
-    with os.fdopen(fd, 'w') as f:
+    with os.fdopen(fd, 'w', encoding='utf-8') as f:
         json.dump(data, f, indent=2)
     os.chmod(tmp, 0o600)
     os.replace(tmp, path)
@@ -31,7 +33,7 @@ def _write(path, data):
 
 def _read(path, default):
     try:
-        with open(path) as f:
+        with open(path, encoding='utf-8') as f:
             return json.load(f)
     except (OSError, ValueError):
         return default
@@ -45,7 +47,7 @@ class Config:
         self.hosts = d.get('hosts', [])
         self.relays = d.get('relays', [])   # [{'url', 'token', 'username'}] relays this client is signed in to
         if not self.settings['client_name']:
-            self.settings['client_name'] = os.uname().nodename
+            self.settings['client_name'] = osdeps.hostname()
 
     def save(self):
         _write(self.path, {'settings': self.settings, 'hosts': self.hosts, 'relays': self.relays})

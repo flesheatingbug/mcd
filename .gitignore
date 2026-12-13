@@ -2,3 +2,7 @@ __pycache__/
 *.pyc
 relay/config/
 relay/.env
+.venv-win/
+build/
+dist/
+windows/version_info.txt

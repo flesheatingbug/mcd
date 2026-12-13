@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QFormLayout
                                QListWidget, QListWidgetItem, QMenu, QMessageBox, QPushButton, QSystemTrayIcon,
                                QVBoxLayout, QWidget)
 
-from . import __version__, lock, net, tasks, theme
+from . import __version__, lock, net, osdeps, tasks, theme
 from .relaydialog import RelayDialog
 from .settings_form import ClientSettingsForm
 
@@ -252,7 +252,7 @@ class Controller:
 
     # single instance: a second launch just shows the running one
     def claim_instance(self, open_name):
-        name = 'mcd-client-%d' % os.getuid()
+        name = 'mcd-client-%s' % osdeps.user_key()
         s = QLocalSocket()
         s.connectToServer(name)
         if s.waitForConnected(300):
