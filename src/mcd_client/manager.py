@@ -285,6 +285,11 @@ class Controller:
         self.app.setQuitOnLastWindowClosed(False)
         self._upd_timer = QTimer(self.app, interval=10 * 60 * 1000, timeout=self._check_updated)
         self._upd_timer.start()
+        from . import winupdate
+        if winupdate.supported() and not winupdate.instance:
+            winupdate.instance = winupdate.Updater(self.cfg, self.quit, self.app)
+            winupdate.instance.changed.connect(self._win_update_changed)
+            winupdate.instance.start()
         if self.cfg.settings.get('lock'):
             if background:
                 self.locked = True  # tray only; asks when you open something
@@ -333,6 +338,10 @@ class Controller:
         from . import updates
         if updates.restart_needed():
             m.addAction('Restart to finish updating', lambda: (updates.restart_app(), self.quit()))
+        from . import winupdate
+        wu = winupdate.instance
+        if wu and wu.state in ('available', 'ready') and wu.info:
+            m.addAction('Update to %s…' % wu.info['version'], lambda: winupdate.ask_restart(wu, self.quit))
         m.addSeparator()
         m.addAction('Quit', self.quit)
         self._tray_menu = m
@@ -429,6 +438,25 @@ class Controller:
                 self.show_hosts()
         elif not self.desks:
             self.hint_tray()
+
+    def _win_update_changed(self):
+        from . import winupdate
+        wu = winupdate.instance
+        if wu.state not in ('available', 'ready'):
+            return
+        self.rebuild_tray()
+        key = (wu.state, wu.info['version'])
+        if self.tray and getattr(self, '_told_win_update', None) != key and (wu.state == 'ready' or not wu.auto):
+            self._told_win_update = key
+            self.tray.showMessage('Update available',
+                                  'Mirror Clone Desktop %s is %s. Click here, or use the tray menu, to restart and update.'
+                                  % (wu.info['version'], 'ready to install' if wu.state == 'ready' else 'available'),
+                                  app_icon(), 10000)
+            try:
+                self.tray.messageClicked.disconnect()
+            except (RuntimeError, TypeError):
+                pass
+            self.tray.messageClicked.connect(lambda: winupdate.ask_restart(wu, self.quit))
 
     def _check_updated(self):
         from . import updates

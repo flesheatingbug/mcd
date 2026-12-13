@@ -64,9 +64,13 @@ class ClientSettingsForm(QWidget):
         self.idle.currentIndexChanged.connect(self.save)
         f.addRow('Ask for it', self.idle)
         self._pw_ui()
-        from . import updates
+        from . import updates, winupdate
         if updates.supported():
             self.updates = updates.UpdatesRow()
+            f.addRow('Updates', self.updates)
+            f.addRow('', self.updates.auto)
+        elif winupdate.instance:
+            self.updates = winupdate.UpdatesRow(winupdate.instance)
             f.addRow('Updates', self.updates)
             f.addRow('', self.updates.auto)
 

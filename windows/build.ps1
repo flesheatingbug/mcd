@@ -7,7 +7,10 @@ $Root = Split-Path -Parent $Here
 Set-Location $Root
 
 $Src = if (Test-Path "$Root\src\mcd_client") { "$Root\src" } else { "$Root\client" }
-$Version = (Select-String -Path "$Src\mcd_client\__init__.py" -Pattern "__version__\s*=\s*'([^']+)'").Matches[0].Groups[1].Value
+# one version for the whole program lives in mcd_host (older checkouts: mcd_client)
+$VerFile = if (Test-Path "$Src\mcd_host\__init__.py") { "$Src\mcd_host\__init__.py" } else { "$Src\mcd_client\__init__.py" }
+$Version = if ($env:MCD_VERSION) { $env:MCD_VERSION } else {
+  (Select-String -Path $VerFile -Pattern "__version__\s*=\s*'([^']+)'").Matches[0].Groups[1].Value }
 Write-Host "==> Mirror Clone Desktop $Version"
 
 if (-not (Test-Path "$Root\.venv-win")) { python -m venv "$Root\.venv-win" }

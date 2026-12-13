@@ -3,14 +3,14 @@ name: Windows app
 on:
   push:
     branches: [main]
-    tags: ['v*']
     paths: ['src/**', 'client/**', 'windows/**', '.github/workflows/windows.yml']
   pull_request:
     paths: ['src/**', 'client/**', 'windows/**', '.github/workflows/windows.yml']
   workflow_dispatch:
 
+# Release builds are made by release.yml (same build script); this one checks every change.
 permissions:
-  contents: write   # attach the installer to a release when a v* tag is pushed
+  contents: read
 
 jobs:
   build:
@@ -38,7 +38,7 @@ jobs:
         shell: pwsh
         run: |
           $setup = Get-ChildItem dist\*-Setup.exe | Select-Object -First 1
-          Start-Process $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/CURRENTUSER','/TASKS=""' -Wait
+          Start-Process $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/CURRENTUSER','/TASKS=""','/nolaunch=1' -Wait
           $exe = "$env:LOCALAPPDATA\Programs\Mirror Clone Desktop\MirrorCloneDesktop.exe"
           if (-not (Test-Path $exe)) { throw "not installed at $exe" }
           $env:MCD_SMOKE_TEST = "$PWD\smoke2.txt"
@@ -49,12 +49,5 @@ jobs:
         with:
           name: MirrorCloneDesktop-windows
           path: |
-            dist/*-Setup.exe
-            dist/*-portable.zip
-      - name: Attach to the release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
             dist/*-Setup.exe
             dist/*-portable.zip
