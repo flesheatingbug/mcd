@@ -1,9 +1,6 @@
 package mcd.android.desktop
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -28,6 +25,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items as lazyItems
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -340,9 +338,7 @@ private fun GnomeShell(desk: Desk, wins: List<Win>, active: Int?, overview: Bool
                     WindowBody(desk, w, Modifier.weight(1f).fillMaxWidth())
                 }
             }
-            AnimatedVisibility(overview || w == null, enter = fadeIn(), exit = fadeOut()) {
-                GnomeOverview(desk, wins, activate, setOverview)
-            }
+            if (overview || w == null) GnomeOverview(desk, wins, activate, setOverview)
         }
     }
 }
@@ -477,7 +473,7 @@ private fun Kickoff(desk: Desk, modifier: Modifier, dismiss: () -> Unit) {
                 cursorBrush = SolidColor(Color.White), decorationBox = { inner -> if (q.isEmpty()) Text("Search…", color = Color.White.copy(alpha = 0.4f)); inner() })
         }
         androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f)) {
-            androidx.compose.foundation.lazy.items(apps, key = { it.id }) { a ->
+            lazyItems(apps, key = { it.id }) { a ->
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).clickable { dismiss(); desk.open(a.id, emptyMap()) }.padding(8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Icon(a.icon, null, Modifier.size(28.dp), tint = a.tint.copy(alpha = 1f).let { if (it == Color(0xFF241F31)) Color.White else it })

@@ -17,7 +17,7 @@ jobs:
         working-directory: android
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -29,11 +29,20 @@ jobs:
       - name: Show errors as annotations
         if: failure()
         run: |
-          # Kotlin compiler errors, one annotation each (GitHub shows up to 10 per step)
-          grep -E '^e: ' build.log | sed -E 's#file://[^ ]*/android/##' | head -10 | while IFS= read -r l; do echo "::error title=Kotlin::$l"; done
-          # Gradle's summary of what went wrong
+          # Gradle's summary of what went wrong, then Kotlin compiler errors (GitHub shows 10 annotations per step)
           msg=$(sed -n '/What went wrong/,/\* Try/p' build.log | head -40 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
           [ -n "$msg" ] && echo "::error title=Gradle::$msg" || true
+          grep -E '^e: ' build.log | sed -E 's#file://[^ ]*/android/app/src/main/java/mcd/android/##' > errors.txt || true
+          head -9 errors.txt | while IFS= read -r l; do echo "::error title=Kotlin::$l"; done
+      - name: More errors (10-19)
+        if: failure()
+        run: sed -n '10,19p' errors.txt 2>/dev/null | while IFS= read -r l; do echo "::error title=Kotlin::$l"; done
+      - name: More errors (20-29)
+        if: failure()
+        run: sed -n '20,29p' errors.txt 2>/dev/null | while IFS= read -r l; do echo "::error title=Kotlin::$l"; done
+      - name: More errors (30-39)
+        if: failure()
+        run: sed -n '30,39p' errors.txt 2>/dev/null | while IFS= read -r l; do echo "::error title=Kotlin::$l"; done
       - uses: actions/upload-artifact@v4
         with:
           name: mcd-android-debug
