@@ -1,0 +1,16 @@
+services:
+  mcd-relay:
+    build: .
+    image: mcd-relay:latest
+    container_name: mcd-relay
+    restart: unless-stopped
+    user: "${PUID:-1000}:${PGID:-1000}"
+    ports:
+      - "${HTTP_PORT:-7421}:7421"
+    environment:
+      - TZ=${TZ:-Etc/UTC}
+      - RELAY_KEYS=${RELAY_KEYS:-}
+      - TUNNEL_ALLOW=${TUNNEL_ALLOW:-}
+      - TRUST_PROXY=${TRUST_PROXY:-true}
+    volumes:
+      - ${CONFIG_PATH:-./config}:/config
