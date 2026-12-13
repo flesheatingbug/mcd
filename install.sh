@@ -9,6 +9,8 @@
 #   --user NAME              the account devices act as by default (default: the user who ran sudo)
 #   --port 7420              port the host agent listens on
 #   --no-hosting             install hosting but leave it turned off (turn on later: mcd hosting on, or in the app)
+#   --auto-update yes|no     install updates by itself (default: yes on desktops, no on headless servers)
+#   --update                 used by `mcd update`: keep the current kind of install and settings, ask nothing
 #
 # Re-run the same command to update. Existing pairings and settings are kept.
 set -eu
@@ -17,6 +19,8 @@ MODE=auto
 PORT=
 RUN_USER="${SUDO_USER:-}"
 HOSTING=on
+AUTO=
+UPDATE=no
 while [ $# -gt 0 ]; do
   case "$1" in
     --headless) MODE=headless; shift ;;
@@ -24,6 +28,8 @@ while [ $# -gt 0 ]; do
     --user) RUN_USER="$2"; shift 2 ;;
     --port) PORT="$2"; shift 2 ;;
     --no-hosting) HOSTING=off; shift ;;
+    --auto-update) AUTO="$2"; shift 2 ;;
+    --update) UPDATE=yes; shift ;;
     --admin) shift 2 ;;  # old option, no longer needed (the agent runs as root now)
     -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
     *) echo "Unknown option $1 (try --help)"; exit 2 ;;
@@ -41,6 +47,10 @@ if [ -f /etc/default/mcd-host ]; then
   OLD_PORT=$(sed -n 's/^MCD_LISTEN=.*://p' /etc/default/mcd-host)
   [ -n "$RUN_USER" ] && [ "$RUN_USER" != root ] || RUN_USER="${OLD_USER:-$RUN_USER}"
   [ -n "$PORT" ] || PORT="$OLD_PORT"
+  [ -n "$AUTO" ] || AUTO=$(sed -n 's/^MCD_AUTO_UPDATE=//p' /etc/default/mcd-host)
+fi
+if [ $UPDATE = yes ] && [ $MODE = auto ]; then
+  if [ -d /opt/mcd/mcd_client ]; then MODE=desktop; else MODE=headless; fi
 fi
 PORT="${PORT:-7420}"
 if [ -z "$RUN_USER" ]; then
@@ -52,6 +62,7 @@ id "$RUN_USER" >/dev/null 2>&1 || { echo "No user called $RUN_USER"; exit 1; }
 if [ "$MODE" = auto ]; then
   if [ "$(systemctl get-default 2>/dev/null)" = graphical.target ]; then MODE=desktop; else MODE=headless; fi
 fi
+[ -n "$AUTO" ] || { [ $MODE = desktop ] && AUTO=yes || AUTO=no; }
 echo "==> Installing Mirror Clone Desktop ($MODE), default account $RUN_USER, port $PORT"
 
 echo "==> Installing dependencies"
@@ -71,6 +82,7 @@ echo "==> Copying the program to /opt/mcd"
 mkdir -p /opt/mcd
 rm -rf /opt/mcd/mcd /opt/mcd/mcd_host /opt/mcd/mcd_client
 cp -r "$SRC/mcd" "$SRC/mcd_host" /opt/mcd/
+cp "$HERE/uninstall.sh" /opt/mcd/
 [ $MODE = desktop ] && cp -r "$SRC/mcd_client" /opt/mcd/
 find /opt/mcd -name __pycache__ -prune -exec rm -rf {} +
 
@@ -89,7 +101,7 @@ cat > /usr/local/bin/mcd <<WRAP
 # Mirror Clone Desktop: \`mcd\` opens the client, \`mcd host ...\` / \`mcd hosting on|off\` manage hosting.
 [ -f /etc/default/mcd-host ] && . /etc/default/mcd-host && export MCD_USER MCD_STATE_DIR MCD_LISTEN
 export PYTHONPATH=/opt/mcd MCD_CLIENT_EXEC=/usr/local/bin/mcd
-case "\${1:-}" in host|hosting|serve) exec $PY -m mcd "\$@" ;; esac
+case "\${1:-}" in host|hosting|serve|update) exec $PY -m mcd "\$@" ;; esac
 exec $APP_PY -m mcd "\$@"
 WRAP
 chmod 755 /usr/local/bin/mcd
@@ -107,6 +119,8 @@ cat > /etc/default/mcd-host <<CONF
 MCD_USER=$RUN_USER
 MCD_STATE_DIR=/var/lib/mcd-host
 MCD_LISTEN=0.0.0.0:$PORT
+# Install new releases by themselves (mcd update --auto on|off)
+MCD_AUTO_UPDATE=$AUTO
 CONF
 mkdir -p /var/lib/mcd-host
 chown -R root:root /var/lib/mcd-host
@@ -134,6 +148,32 @@ RestartSec=3
 WantedBy=multi-user.target
 UNIT
 
+cat > /etc/systemd/system/mcd-update.service <<UNIT
+[Unit]
+Description=Mirror Clone Desktop: install a new release if automatic updates are on
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/default/mcd-host
+Environment=PYTHONPATH=/opt/mcd
+ExecStart=$PY -m mcd update --if-auto
+UNIT
+cat > /etc/systemd/system/mcd-update.timer <<'UNIT'
+[Unit]
+Description=Check for Mirror Clone Desktop updates
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=6h
+RandomizedDelaySec=30min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+UNIT
+
 if [ -d /etc/polkit-1/rules.d ] || [ $MODE = desktop ]; then
   mkdir -p /etc/polkit-1/rules.d
   cat > /etc/polkit-1/rules.d/50-mcd-host.rules <<'RULE'
@@ -150,7 +190,8 @@ RULE
 fi
 
 systemctl daemon-reload
-if [ $HOSTING = on ] || systemctl is-enabled -q mcd-host 2>/dev/null; then
+systemctl enable --now mcd-update.timer >/dev/null 2>&1 || true
+if { [ $UPDATE = no ] && [ $HOSTING = on ]; } || systemctl is-enabled -q mcd-host 2>/dev/null; then
   systemctl enable mcd-host >/dev/null 2>&1
   systemctl restart mcd-host
   sleep 2
@@ -199,6 +240,7 @@ IP=$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')
 echo
 echo "Done."
 [ $MODE = desktop ] && echo "  Open the app: Mirror Clone Desktop in the app menu, or run  mcd"
+echo "  Automatic updates: $AUTO   (mcd update --auto on|off)"
 echo "  Hosting: $(systemctl is-active mcd-host 2>/dev/null || echo off) on port $PORT   (mcd hosting on|off|status)"
 command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q active && echo "  ufw is on: allow it with  sudo ufw allow $PORT/tcp"
 echo "  Pair a device:  mcd host pair     (devices may act as $RUN_USER and root; --as NAME to limit)"

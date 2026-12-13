@@ -88,6 +88,9 @@ def info(ctx, req):
     i = sysinfo.info()
     i['account'] = account_info(req)
     i['home'] = pwd.getpwnam(req.account).pw_dir
+    from . import update
+    u = update.status()
+    i['agent']['update'] = {'latest': u['latest'], 'available': u['available'], 'auto': u['auto']}
     return i
 
 
@@ -627,7 +630,8 @@ def serve(state_dir, host, port):
     log.info('mcd-host %s listening on https://%s:%d', __version__, host or '*', port)
     log.info('certificate fingerprint %s', fingerprint(cert))
     threading.Thread(target=procs.processes, daemon=True).start()  # prime CPU sampling
-    from . import control
+    from . import control, update
+    update.start_background()
     try:
         control.start(ctx)
     except OSError as e:

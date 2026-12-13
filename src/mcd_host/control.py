@@ -59,6 +59,18 @@ def _op(ctx, user, req):
         if not acc:
             raise ApiError(400, 'Name at least one account.')
         return {'ok': bool(st.set_accounts(int(req.get('id')), acc))}
+    if op == 'update_check':
+        from . import update
+        return update.check()
+    if op == 'update_status':
+        from . import update
+        return update.status()
+    if op == 'update_apply':
+        from . import update
+        return update.apply()
+    if op == 'update_auto':
+        from . import update
+        return update.set_auto(bool(req.get('on')))
     raise ApiError(404, 'Unknown control operation.')
 
 
