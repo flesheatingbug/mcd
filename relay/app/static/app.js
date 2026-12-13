@@ -193,8 +193,8 @@
   async function addHost() {
     const v = await ask('Add a host', [
       { key: 'address', label: 'Host address on the relay\'s network', placeholder: '192.168.1.20:7420' },
-      { key: 'code', label: 'Pairing code', placeholder: '123 456', hint: 'Run "sudo mcd-host pair" on the host.' },
-      { key: 'fingerprint', label: 'Certificate fingerprint (optional, recommended)', placeholder: 'AB:CD:…', hint: 'Paste the fingerprint "mcd-host pair" printed; the relay refuses a host that shows a different one.' },
+      { key: 'code', label: 'Pairing code', placeholder: '123 456', hint: 'Run "mcd host pair" on the host.' },
+      { key: 'fingerprint', label: 'Certificate fingerprint (optional, recommended)', placeholder: 'AB:CD:…', hint: 'Paste the fingerprint "mcd host pair" printed; the relay refuses a host that shows a different one.' },
       { key: 'name', label: 'Name (optional)', placeholder: 'Home server' }], 'Add host');
     if (!v) return;
     toast('Contacting the host…');
@@ -264,7 +264,7 @@
         h('div', { class: 'row', style: 'justify-content:space-between' }, h('h2', { style: 'margin:0' }, h('span', { class: 'dot ' + (x.online ? 'on' : 'off') }), x.name), h('span', { class: 'badge' }, x.os_id || '?')),
         h('div', { class: 'muted small' }, x.os || ''), h('div', { class: 'mono small', style: 'margin-top:6px' }, x.address),
         h('div', { class: 'muted small', style: 'margin-top:6px' }, x.online ? 'up ' + uptime(x.uptime) : (x.error || 'not checked yet'))))
-      ) : h('div', { class: 'card empty' }, admin ? 'No hosts yet. Install mcd-host on a machine, run "sudo mcd-host pair" there, then Add host.' : 'No hosts are shared with you yet.')));
+      ) : h('div', { class: 'card empty' }, admin ? 'No hosts yet. Install mcd on a machine (sudo ./install.sh), run "mcd host pair" there, then Add host.' : 'No hosts are shared with you yet.')));
   }
 
   // ---------------------------------------------------------------- devices and pairing codes

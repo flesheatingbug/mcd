@@ -51,7 +51,7 @@ def pair(ctx, req):
     granted = ctx.store.use_pair_code(code)
     if granted is None:
         _pair_fails.append(now)
-        raise ApiError(403, 'That pairing code is wrong or has expired. Run "mcd-host pair" on the host for a new one.')
+        raise ApiError(403, 'That pairing code is wrong or has expired. Run "mcd host pair" on the host for a new one.')
     cid, token = ctx.store.add_client(name, granted)
     log.info('paired client %d (%s) from %s, accounts %s', cid, name, req.addr, granted)
     return {'token': token, 'client_id': cid, 'accounts': granted}
@@ -133,7 +133,7 @@ def client_accounts(ctx, req):
     cid = int(b.get('id', 0))
     acc = clean_accounts(b.get('accounts'))
     if cid == req.client['id'] and not ('*' in acc.split(',') or 'root' in acc.split(',')):
-        raise ApiError(400, 'You would lock yourself out of managing devices. Change this from another device or with mcd-host allow.')
+        raise ApiError(400, 'You would lock yourself out of managing devices. Change this from another device or with mcd host allow on the host.')
     ctx.store.set_accounts(cid, acc)
     log.info('client %d may now act as %s (changed by %s)', cid, acc, req.client['name'])
     return {'ok': True}

@@ -48,7 +48,7 @@ class Store:
         except OSError:
             pass
 
-    # -- pairing codes (made on the host with `mcd-host pair`) --
+    # -- pairing codes (made on the host with `mcd host pair`) --
     def new_pair_code(self, minutes=10, accounts='*'):
         code = '%06d' % secrets.randbelow(1000000)
         with self.lock:

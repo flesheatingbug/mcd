@@ -29,7 +29,7 @@ class PairDialog(QDialog):
         self.result_host = None
         self.fp = None
         lay = QVBoxLayout(self)
-        lay.addWidget(QLabel('On the host, run <b>sudo mcd-host pair</b>. It shows a one-time code and the '
+        lay.addWidget(QLabel('On the host, run <b>mcd host pair</b>. It shows a one-time code and the '
                              'certificate fingerprint to compare.'))
         lay.itemAt(0).widget().setWordWrap(True)
         f = QFormLayout()
