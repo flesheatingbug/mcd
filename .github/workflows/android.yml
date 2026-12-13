@@ -1,11 +1,41 @@
 name: Android
+
+# Builds the Android app (debug APK, signed with the public key in android/app/debug.keystore so each build
+# installs over the last) and runs the core tests. Release APKs are built by release.yml.
 on:
   push:
-    paths: ['android/**', '.github/workflows/android.yml']
+    paths: ['android/**', 'src/mcd_host/__init__.py', '.github/workflows/android.yml']
+  pull_request:
+    paths: ['android/**', 'src/mcd_host/__init__.py', '.github/workflows/android.yml']
   workflow_dispatch:
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
     steps:
       - uses: actions/checkout@v4
-      - run: echo placeholder
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build and test
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon --stacktrace :core:test :app:assembleDebug 2>&1 | tee build.log
+      - name: Show errors as annotations
+        if: failure()
+        run: |
+          # Kotlin compiler errors, one annotation each (GitHub shows up to 10 per step)
+          grep -E '^e: ' build.log | sed -E 's#file://[^ ]*/android/##' | head -10 | while IFS= read -r l; do echo "::error title=Kotlin::$l"; done
+          # Gradle's summary of what went wrong
+          msg=$(sed -n '/What went wrong/,/\* Try/p' build.log | head -40 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+          [ -n "$msg" ] && echo "::error title=Gradle::$msg" || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mcd-android-debug
+          path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: ignore
