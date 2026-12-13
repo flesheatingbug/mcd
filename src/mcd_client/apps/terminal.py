@@ -217,12 +217,34 @@ class TermView(QWidget):
             QGuiApplication.clipboard().setText(t)
 
     def paste(self, text=None):
-        text = QGuiApplication.clipboard().text() if text is None else text
+        if text is None:
+            from .. import clipboard
+            c = clipboard.read()
+            if c['host'] or c['local']:  # files: paste their paths, quoted, like a desktop terminal does
+                import shlex
+                paths = c['host']['paths'] if c['host'] else c['local']
+                text = ' '.join(shlex.quote(p) for p in paths) + ' '
+            else:
+                text = c['text']
         if text:
             if 2004 << 5 in self.screen.mode or 2004 in self.screen.mode:
                 self.write(b'\x1b[200~' + text.encode() + b'\x1b[201~')
             else:
                 self.write(text.replace('\n', '\r').encode())
+
+    def contextMenuEvent(self, e):
+        from PySide6.QtWidgets import QMenu
+        m = QMenu(self)
+        a = m.addAction('Copy', self.copy)
+        a.setEnabled(bool(self.selected_text()))
+        m.addAction('Paste', self.paste)
+        m.addSeparator()
+        m.addAction('Select All', self.select_all)
+        m.exec(e.globalPos())
+
+    def select_all(self):
+        self.sel = ((0, 0), (self.screen.columns, self.screen.lines - 1))
+        self.update()
 
     def focusNextPrevChild(self, nxt):
         return False  # Tab belongs to the shell

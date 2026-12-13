@@ -103,7 +103,7 @@ def resolve(client, wanted):
     if not _exists(name):
         raise ApiError(404, 'There is no account called %s on this host.' % name)
     if not allowed(client, name):
-        raise ApiError(403, 'This device may not act as %s. On the host: sudo mcd-host allow <device id> %s' % (name, name))
+        raise ApiError(403, 'This device may not act as %s. On the host: mcd host allow <device id> %s' % (name, name))
     if os.geteuid() != 0 and name != self_name():
         raise ApiError(403, 'The agent runs as %s, not root, so it can only act as %s. Reinstall it with install.sh.' % (self_name(), self_name()))
     return name

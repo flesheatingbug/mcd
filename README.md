@@ -127,6 +127,15 @@ Releases come from GitHub (`latest.json` on the newest release); how it works an
 The relay is a Docker container on the same network as your hosts, with a web dashboard in the style of the
 mbrowser server. It holds accounts, devices and hosts, and pipes connections from client apps to hosts.
 
+**As a stack (Dockhand, Dockge, Portainer, or plain Compose):** paste [`relay/stack.yaml`](relay/stack.yaml) into a new
+stack and deploy it. It uses the image `ghcr.io/flesheatingbug/mcd-relay:latest`. A GitHub Actions workflow builds
+that image for amd64 and arm64 on every push that changes `relay/`. Before deploying, set PUID/PGID, TZ, the data
+folder and, ideally, `TUNNEL_ALLOW` (your LAN, e.g. `192.168.1.0/24`). For Nginx Proxy Manager on a shared network,
+the comments in the file say what to change. If the pull is refused after the first build, make the `mcd-relay`
+package public on GitHub (Packages → mcd-relay → Package settings → Change visibility), or `docker login ghcr.io` first.
+
+**Or build it from the repo:**
+
 ```sh
 cd mcd/relay
 cp .env.example .env         # CONFIG_PATH, HTTP_PORT, PUID/PGID, TZ, optional TUNNEL_ALLOW=192.168.1.0/24
@@ -141,7 +150,7 @@ Open `http://<docker-host>:7421` and create the administrator. Put it behind Ngi
 | Overview | hosts online, devices, users, open connections, recent activity |
 | Hosts | **Add host**: its LAN address plus a code from `mcd host pair` (and the fingerprint, to be sure). The relay pairs with it once, checks it every minute, shows OS, memory, disks and uptime, **makes pairing codes on the host for you**, and lists and removes the devices paired with that host |
 | Devices & codes | client apps signed in to the relay; remove one to cut it off. **New pairing code** lets a client join without typing a password |
-| Users | add users, set or reset passwords, make admins, switch accounts off, reset someone's 2FA, and tick which hosts each user can open |
+| Users | add users, set or reset passwords, make admins, switch accounts off, reset someone's 2FA, tick which hosts each user can open and **which host accounts** their devices may act as there (e.g. `tomas`, or `tomas,root`; empty = the host's default account, admins = any) |
 | Activity | sign-ins (and failed ones), devices added, codes made, changes |
 | Account & security | change password, **two-factor (TOTP) with QR code and recovery codes**, web sessions, sign out everywhere |
 
@@ -172,16 +181,31 @@ and windows with header bars. Apps:
 
 | App | Does |
 |---|---|
-| Files | browse, filter, hidden files, list/icon view, new folder, rename, copy/cut/paste, Trash (freedesktop), delete, properties, upload (button or drag and drop), download, *Open With Local App* (fetched, opened in a local app, saved back to the host automatically), *Open Terminal Here* |
-| Terminal | the user's login shell on a PTY on the host; colours, scrollback (Shift+PgUp, wheel), Ctrl+Shift+C/V, middle-click paste |
+| Files | browse, filter, hidden files, list/icon view, new folder, rename, copy/cut/paste (see below), Trash (freedesktop), delete, properties, upload (button or drag and drop, folders too), download, *Open With Local App* (fetched, opened in a local app, saved back to the host automatically), *Open Terminal Here* |
+| Terminal | the account's login shell on a PTY on the host; colours, scrollback (Shift+PgUp, wheel), right-click Copy/Paste/Select All, Ctrl+Shift+C/V, middle-click paste |
+| Users & Groups | the host's accounts: add, password, administrator, Docker access, lock, delete, *Act as this account* |
 | Containers | containers grouped by compose project, start/stop/restart/remove, logs, inspect, **Shell** (terminal inside a container); images |
 | Services | systemd services, filter running/failed, start/stop/restart/enable/disable, status, journal |
 | System Monitor | processes (sort, filter, end/kill/stop/continue), CPU and memory graphs, file systems |
 | Software | installed packages, updates (check, update all), search and install, remove; output follows live |
 | Text Editor | edit host files (Ctrl+S saves on the host) |
-| Settings | about the host, paired devices (remove access), this computer's client settings |
+| Settings | about the host, paired devices (which accounts each may use, pairing codes, remove access), this computer's app settings |
 
 Shortcuts: Ctrl+Alt+A overview, Ctrl+Alt+T terminal, Ctrl+Alt+E files.
+
+### Copy and paste
+
+Copy and paste uses your computer's normal clipboard, so it works between hosts, your own apps and the drawn desktops:
+
+* **Files on a host → the same host:** Ctrl+C / Ctrl+X, then Ctrl+V in another folder. The copy or move happens
+  on the host.
+* **Files on a host → your computer or another host:** after Ctrl+C the files are fetched into
+  `~/.cache/mcd/clipboard` (up to 2 GB; the last three copies are kept). Then paste in Dolphin or Nautilus, or in
+  another host's Files, which uploads them.
+* **Your computer → a host:** copy files or folders in Dolphin, then Ctrl+V in a host's Files to upload them.
+* **Text:** Ctrl+V in Files with text on the clipboard makes *Pasted text.txt*. In the terminal, pasting copied
+  files types their paths. *Copy Path* in Files' right-click menu copies the paths as text. The Text Editor
+  uses the normal clipboard.
 
 ## Security
 

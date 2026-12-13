@@ -251,9 +251,13 @@ def g_refresh_host(ctx, req, hid):
     return host_view(ctx.store.host(h['id']))
 
 
-def host_pair_code(ctx, req, h, who):
+def host_pair_code(ctx, req, h, who, user=None):
+    body = {'minutes': 10}
+    acc = ctx.store.accounts_for(user or req.user, h['id']) if (user or req.user) else None
+    if acc:
+        body['accounts'] = acc
     try:
-        j, _ = hostlink.call(h['address'], h['fingerprint'], h['token'], 'POST', '/api/pair/code', {'minutes': 10})
+        j, _ = hostlink.call(h['address'], h['fingerprint'], h['token'], 'POST', '/api/pair/code', body)
     except hostlink.HostError as e:
         msg = str(e)
         if 'Unknown API call' in msg:
@@ -261,7 +265,7 @@ def host_pair_code(ctx, req, h, who):
         raise ApiError(502, msg)
     ctx.store.log('host-pair-code', '%s for %s' % (h['name'], who), req.user['username'] if req.user else None, req.ip)
     return {'code': j['code'], 'minutes': j['minutes'], 'fingerprint': h['fingerprint'], 'address': h['address'],
-            'name': h['name'], 'os_id': h['os_id']}
+            'name': h['name'], 'os_id': h['os_id'], 'accounts': j.get('accounts')}
 
 
 @route('POST', r'/api/gui/hosts/(\d+)/paircode')
@@ -277,6 +281,21 @@ def g_host_clients(ctx, req, hid):
     except hostlink.HostError as e:
         raise ApiError(502, str(e))
     return j
+
+
+@route('POST', r'/api/gui/hosts/(\d+)/clients/accounts', 'admin')
+def g_host_client_accounts(ctx, req, hid):
+    h = get_host(ctx, req, hid)
+    b = req.json()
+    cid, acc = int(b.get('id', 0)), str(b.get('accounts', '')).strip()
+    if not acc:
+        raise ApiError(400, 'Name at least one account, or * for any.')
+    try:
+        hostlink.call(h['address'], h['fingerprint'], h['token'], 'POST', '/api/clients/accounts', {'id': cid, 'accounts': acc})
+    except hostlink.HostError as e:
+        raise ApiError(502, str(e))
+    ctx.store.log('host-client-accounts', '%s: client %d may act as %s' % (h['name'], cid, acc), req.user['username'], req.ip)
+    return {'ok': True}
 
 
 @route('POST', r'/api/gui/hosts/(\d+)/clients/revoke', 'admin')
@@ -348,7 +367,7 @@ def g_add_user(ctx, req):
     if ctx.store.user_by_name(name):
         raise ApiError(409, 'That user name is taken.')
     uid = ctx.store.create_user(name, check_password(b.get('password')), bool(b.get('isAdmin')))
-    ctx.store.set_access(uid, b.get('hosts') or [])
+    ctx.store.set_access(uid, b.get('hosts') or [], b.get('hostAccounts'))
     ctx.store.log('user-added', name, req.user['username'], req.ip)
     return {'id': uid}
 
@@ -367,7 +386,7 @@ def g_edit_user(ctx, req, uid):
         if disabled:
             ctx.store.end_sessions_of(u['id'])
     if 'hosts' in b:
-        ctx.store.set_access(u['id'], b['hosts'] or [])
+        ctx.store.set_access(u['id'], b['hosts'] or [], b.get('hostAccounts'))
     if b.get('password'):
         ctx.store.set_password(u['id'], check_password(b['password']))
         ctx.store.end_sessions_of(u['id'], req.cookie_sid if u['id'] == req.user['id'] else None)
@@ -505,7 +524,7 @@ def c_host_code(ctx, req, hid):
     h = ctx.store.host(int(hid))
     if not h or not ctx.store.can_use(req.device, h['id']):
         raise ApiError(404, 'No such host.')
-    return host_pair_code(ctx, req, h, 'device %s' % req.device['name'])
+    return host_pair_code(ctx, req, h, 'device %s' % req.device['name'], user=req.device)
 
 
 @route('POST', '/api/client/logout', 'device')

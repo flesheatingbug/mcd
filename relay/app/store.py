@@ -1,5 +1,6 @@
 """SQLite state for the relay: users, sessions, devices (clients), pairing codes, hosts, access and an activity log."""
 import json
+import re
 import os
 import sqlite3
 import threading
@@ -37,6 +38,9 @@ class Store:
         self.lock = threading.RLock()
         self.db.execute('PRAGMA journal_mode=WAL')
         self.db.executescript(SCHEMA)
+        cols = [r[1] for r in self.db.execute('PRAGMA table_info(access)')]
+        if 'accounts' not in cols:  # v0.3: which host accounts a user's devices may act as
+            self.db.execute('ALTER TABLE access ADD COLUMN accounts TEXT')
         try:
             os.chmod(path, 0o600)
         except OSError:
@@ -77,7 +81,9 @@ class Store:
     def users(self):
         rows = self.q('SELECT id, username, is_admin, disabled, totp_secret IS NOT NULL AS totp, created, last_login FROM users ORDER BY username')
         for r in rows:
-            r['hosts'] = [a['host_id'] for a in self.q('SELECT host_id FROM access WHERE user_id = ?', (r['id'],))]
+            acc = self.q('SELECT host_id, accounts FROM access WHERE user_id = ?', (r['id'],))
+            r['hosts'] = [a['host_id'] for a in acc]
+            r['host_accounts'] = {str(a['host_id']): a['accounts'] or '' for a in acc}
             r['devices'] = self.one('SELECT COUNT(*) n FROM devices WHERE user_id = ?', (r['id'],))['n']
         return rows
 
@@ -196,10 +202,25 @@ class Store:
         self.x('DELETE FROM access WHERE host_id = ?', (hid,))
         self.x('DELETE FROM hosts WHERE id = ?', (hid,))
 
-    def set_access(self, uid, host_ids):
+    def set_access(self, uid, host_ids, accounts=None):
+        """accounts: {host_id: 'tomas,root'}; missing or '' = the host's default account."""
+        old = {str(a['host_id']): a['accounts'] for a in self.q('SELECT host_id, accounts FROM access WHERE user_id = ?', (uid,))}
+        accounts = {str(k): v for k, v in (accounts or {}).items()}
         self.x('DELETE FROM access WHERE user_id = ?', (uid,))
         for h in host_ids:
-            self.x('INSERT OR IGNORE INTO access VALUES (?, ?)', (uid, int(h)))
+            acc = accounts.get(str(h), old.get(str(h))) or None
+            if acc:
+                acc = ','.join(a for a in acc.replace(' ', '').split(',') if re.match(r'^(\*|[a-z_][a-z0-9_.-]{0,31})$', a)) or None
+            self.x('INSERT OR IGNORE INTO access (user_id, host_id, accounts) VALUES (?, ?, ?)', (uid, int(h), acc))
+
+    def accounts_for(self, user, hid):
+        """Host accounts a user's new devices may act as: '*' for relay admins, else what the admin set
+        (None = the host's default account)."""
+        if user['is_admin']:
+            return '*'
+        uid = user['user_id'] if 'user_id' in user else user['id']
+        r = self.one('SELECT accounts FROM access WHERE user_id = ? AND host_id = ?', (uid, hid))
+        return (r or {}).get('accounts') or None
 
     def can_use(self, user, hid):
         return bool(user['is_admin']) or self.one('SELECT 1 x FROM access WHERE user_id = ? AND host_id = ?', (user['user_id'] if 'user_id' in user else user['id'], hid)) is not None
