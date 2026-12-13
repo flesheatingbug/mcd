@@ -1,5 +1,6 @@
 """Sign this client in to an mcd relay (password + one-time code, or a pairing code) and add its hosts."""
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QByteArray, Qt, QTimer
+from PySide6.QtGui import QPainter, QPixmap
 from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QRadioButton, QStackedWidget, QVBoxLayout, QWidget)
 
@@ -41,9 +42,11 @@ class RelayDialog(QDialog):
         f.addRow('Relay address', self.url)
         self.by_pw = QRadioButton('Sign in with my account')
         self.by_code = QRadioButton('Use a pairing code from the relay\'s Devices page')
+        self.by_qr = QRadioButton('Show a QR code and approve it with my phone (signed in to the relay)')
         self.by_pw.setChecked(True)
         f.addRow('', self.by_pw)
         f.addRow('', self.by_code)
+        f.addRow('', self.by_qr)
         self.user = QLineEdit()
         self.pw = QLineEdit()
         self.pw.setEchoMode(QLineEdit.Password)
@@ -55,7 +58,16 @@ class RelayDialog(QDialog):
         for label, w in (('User name', self.user), ('Password', self.pw), ('Authenticator code', self.otp), ('Pairing code', self.code)):
             f.addRow(label, w)
             self.rows[w] = f.labelForField(w)
-        self.by_pw.toggled.connect(self._mode)
+        self.qr = QLabel()
+        self.qr.setAlignment(Qt.AlignCenter)
+        f.addRow(self.qr)
+        self.qr.hide()
+        self.link = None
+        self.poll = QTimer(self)
+        self.poll.setInterval(2000)
+        self.poll.timeout.connect(self._poll_link)
+        for b in (self.by_pw, self.by_code, self.by_qr):
+            b.toggled.connect(self._mode)
         self._mode()
         self._show_otp(False)
         self.pages.addWidget(p0)
@@ -73,7 +85,7 @@ class RelayDialog(QDialog):
 
     def _known_changed(self):
         r = self.known.currentData()
-        for w in (self.url, self.by_pw, self.by_code, self.user, self.pw, self.code):
+        for w in (self.url, self.by_pw, self.by_code, self.by_qr, self.user, self.pw, self.code):
             w.setEnabled(r is None)
         self.next.setText('Sign in' if r is None else 'Show hosts')
         if r:
@@ -81,12 +93,71 @@ class RelayDialog(QDialog):
             self.user.setText(r['username'])
 
     def _mode(self):
-        pw = self.by_pw.isChecked()
+        pw, code = self.by_pw.isChecked(), self.by_code.isChecked()
         for w in (self.user, self.pw):
             w.setVisible(pw)
             self.rows[w].setVisible(pw)
-        self.code.setVisible(not pw)
-        self.rows[self.code].setVisible(not pw)
+        self.code.setVisible(code)
+        self.rows[self.code].setVisible(code)
+        if not self.by_qr.isChecked():
+            self._stop_link()
+        self.next.setText('Show QR code' if self.by_qr.isChecked() else 'Sign in')
+
+    def _stop_link(self):
+        self.poll.stop()
+        self.link = None
+        self.qr.hide()
+
+    def _show_svg(self, svg):
+        from PySide6.QtSvg import QSvgRenderer
+        r = QSvgRenderer(QByteArray(svg.encode()))
+        pm = QPixmap(240, 240)
+        pm.fill(Qt.white)
+        p = QPainter(pm)
+        r.render(p)
+        p.end()
+        self.qr.setPixmap(pm)
+        self.qr.show()
+
+    def start_link(self, url, device):
+        self.say('Asking the relay for a QR code…')
+
+        def done(r, err):
+            self.next.setEnabled(True)
+            if err:
+                return self.say(getattr(err, 'message', str(err)), True)
+            self.link = dict(r, url=url)
+            if r.get('qr'):
+                self._show_svg(r['qr'])
+            self.next.setText('New QR code')
+            self.say('On your phone: open Mirror Clone Desktop, tap <b>Scan QR code</b> and point it here. '
+                     'Check that the phone shows code <b>%s %s</b>, then approve. The code works for 5 minutes.'
+                     % (r['check'][:3], r['check'][3:]))
+            self.poll.start()
+        tasks.run(lambda: net.relay_link_start(url, device), done, self)
+
+    def _poll_link(self):
+        link = self.link
+        if not link or getattr(self, '_polling', False):
+            return
+        self._polling = True
+
+        def done(r, err):
+            self._polling = False
+            if link is not self.link or err:
+                return
+            st = r.get('status')
+            if st == 'approved':
+                self._stop_link()
+                self.relay = {'url': link['url'], 'token': r['token'], 'username': r['user']['username']}
+                self.cfg.relays = [x for x in self.cfg.relays if x['url'] != link['url']] + [self.relay]
+                self.cfg.save()
+                self.load_hosts()
+            elif st in ('denied', 'expired'):
+                self._stop_link()
+                self.next.setText('New QR code')
+                self.say('The phone said no.' if st == 'denied' else 'The QR code expired. Make a new one.', True)
+        tasks.run(lambda: net.relay_link_poll(link['url'], link['id'], link['secret']), done, self)
 
     def _show_otp(self, on):
         self.otp.setVisible(on)
@@ -109,6 +180,8 @@ class RelayDialog(QDialog):
             return self.load_hosts()
         url, device = self._url(), self.cfg.settings['client_name']
         self.say('Signing in…')
+        if self.by_qr.isChecked():
+            return self.start_link(url, device)
         if self.by_pw.isChecked():
             otp = self.otp.text().strip()
             rec = otp if '-' in otp or len(otp) > 8 else ''

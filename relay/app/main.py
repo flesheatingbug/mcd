@@ -270,7 +270,11 @@ def host_pair_code(ctx, req, h, who, user=None):
 
 @route('POST', r'/api/gui/hosts/(\d+)/paircode')
 def g_host_code(ctx, req, hid):
-    return host_pair_code(ctx, req, get_host(ctx, req, hid), 'manual pairing')
+    out = host_pair_code(ctx, req, get_host(ctx, req, hid), 'manual pairing')
+    out['uri'] = qrlink.link_uri('host', r=req.base_url(), a=out['address'], f=out['fingerprint'].replace(':', '').lower(),
+                                 c=out['code'], n=out['name'][:40])
+    out['qr'] = qrlink.qr_svg(out['uri'])
+    return out
 
 
 @route('GET', r'/api/gui/hosts/(\d+)/clients', 'admin')
@@ -343,7 +347,8 @@ def g_new_code(ctx, req):
     minutes = max(1, min(1440, int(b.get('minutes') or 15)))
     code, exp = ctx.store.new_pair_code(uid, req.user['id'], minutes, str(b.get('note', ''))[:80])
     ctx.store.log('pair-code', 'for %s, %d min' % (target['username'], minutes), req.user['username'], req.ip)
-    return {'code': code, 'expires': exp, 'username': target['username'], 'url': req.base_url()}
+    uri = qrlink.link_uri('pair', r=req.base_url(), c=code)
+    return {'code': code, 'expires': exp, 'username': target['username'], 'url': req.base_url(), 'uri': uri, 'qr': qrlink.qr_svg(uri)}
 
 
 @route('DELETE', r'/api/gui/paircodes/(\d+)')
@@ -776,6 +781,9 @@ class Server(ThreadingHTTPServer):
 
     def handle_error(self, request, client_address):
         pass
+
+
+from . import qrlink  # noqa: E402  (QR pairing routes; imports names defined above)
 
 
 def poller(ctx):
