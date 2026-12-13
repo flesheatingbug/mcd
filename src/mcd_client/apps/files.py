@@ -5,12 +5,12 @@ import posixpath
 import time
 
 from PySide6.QtCore import QFileSystemWatcher, QObject, QSize, Qt, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices, QKeySequence, QShortcut
+from PySide6.QtGui import QDesktopServices, QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QFileDialog, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
                                QListWidget, QListWidgetItem, QMenu, QSplitter, QStackedWidget, QToolButton,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
-from .. import tasks, theme
+from .. import clipboard, tasks, theme
 from ..config import CACHE_DIR
 from ..wm import AppWindow
 
@@ -110,7 +110,6 @@ class FilesApp(AppWindow):
         super().__init__(desk)
         self.hist, self.fwd = [], []
         self.path = None
-        self.clip = None  # ('copy'|'cut', [paths])
         self.show_hidden = False
         self.entries = []
         hb = self.header
@@ -365,21 +364,45 @@ class FilesApp(AppWindow):
     def set_clip(self, mode):
         sel = self.selected()
         if sel:
-            self.clip = (mode, [e['path'] for e in sel])
-            self.notify('%d item(s) ready to %s' % (len(sel), 'move' if mode == 'cut' else 'copy'))
+            clipboard.copy_host_files(self.session, mode, sel, self.notify)
 
     def paste(self):
-        if not self.clip:
+        """Paste what is on the clipboard here: host files (copied on this or another host),
+        files from this computer (copied in Dolphin, say), or text as a new file."""
+        c = clipboard.read()
+        p = c['host']
+        same = p and p.get('host') == self.session.hc['id'] and p.get('account') == self.session.account()
+        if same:
+            for src in p['paths']:
+                dst = posixpath.join(self.path, posixpath.basename(src))
+                if p['mode'] == 'copy' and dst == src:
+                    base, ext = os.path.splitext(posixpath.basename(src))
+                    dst = posixpath.join(self.path, '%s (copy)%s' % (base, ext))
+                elif dst == src:
+                    continue
+                self.session.post('/api/fs/copy' if p['mode'] == 'copy' else '/api/fs/rename', {'src': src, 'dst': dst},
+                                  self._after(), self)
+            if p['mode'] == 'cut':
+                QGuiApplication.clipboard().clear()
             return
-        mode, paths = self.clip
-        for p in paths:
-            dst = posixpath.join(self.path, posixpath.basename(p))
-            if mode == 'copy' and dst == p:
-                base, ext = os.path.splitext(posixpath.basename(p))
-                dst = posixpath.join(self.path, '%s (copy)%s' % (base, ext))
-            self.session.post('/api/fs/copy' if mode == 'copy' else '/api/fs/rename', {'src': p, 'dst': dst}, self._after(), self)
-        if mode == 'cut':
-            self.clip = None
+        if c['local']:
+            return self.upload(c['local'])
+        if p and not p.get('ready'):
+            return self.notify('Still fetching the files from %s; paste again in a moment.' % p.get('host_name', 'the other host'))
+        text = c['text']
+        if text.strip():
+            name = self._free_name('Pasted text.txt')
+            tasks.run(lambda: self.session.api.put_bytes(posixpath.join(self.path, name), text.encode()),
+                      lambda _r, err: (self.error(err) if err else self.notify('Pasted text into %s' % name), self.reload()), self)
+
+    def _free_name(self, name):
+        names = {e['name'] for e in getattr(self, 'entries', [])}
+        base, ext = os.path.splitext(name)
+        n, out = 2, name
+        while out in names:
+            out = '%s %d%s' % (base, n, ext)
+            n += 1
+        return out
 
     def download_sel(self):
         sel = [e for e in self.selected() if e['type'] == 'file']
@@ -401,12 +424,9 @@ class FilesApp(AppWindow):
     def upload(self, files):
         target = self.path
         for f in files:
-            if os.path.isdir(f):
-                self.notify('Folders cannot be uploaded yet; upload the files inside.')
-                continue
-            name = os.path.basename(f)
+            name = os.path.basename(f.rstrip('/'))
             self.notify('Uploading %s…' % name)
-            tasks.run(lambda f=f, n=name: self.session.api.upload(f, posixpath.join(target, n)),
+            tasks.run(lambda f=f: clipboard.upload_tree(self.session.api, f, target),
                       lambda _r, err, n=name: (self.error(err) if err else self.notify('Uploaded %s' % n), self.reload()), self)
 
     def properties(self, e):
@@ -434,6 +454,7 @@ class FilesApp(AppWindow):
             if any(x['type'] == 'file' for x in sel):
                 m.addAction('Download…', self.download_sel)
             m.addAction('Copy', lambda: self.set_clip('copy'))
+            m.addAction('Copy Path', lambda: QGuiApplication.clipboard().setText('\n'.join(x['path'] for x in sel)))
             m.addAction('Cut', lambda: self.set_clip('cut'))
             if len(sel) == 1:
                 m.addAction('Rename…', self.rename_sel)
@@ -447,7 +468,7 @@ class FilesApp(AppWindow):
             m.addAction('New Folder…', self.new_folder)
             m.addAction('Upload Files…', self.upload_dialog)
             p = m.addAction('Paste', self.paste)
-            p.setEnabled(bool(self.clip))
+            p.setEnabled(clipboard.has_paste())
             m.addAction('Open Terminal Here', lambda: self.desk.open_app('terminal', cwd=self.path))
             m.addSeparator()
             m.addAction('Reload', self.reload)
