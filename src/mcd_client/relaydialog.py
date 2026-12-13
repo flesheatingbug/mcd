@@ -42,7 +42,7 @@ class RelayDialog(QDialog):
         f.addRow('Relay address', self.url)
         self.by_pw = QRadioButton('Sign in with my account')
         self.by_code = QRadioButton('Use a pairing code from the relay\'s Devices page')
-        self.by_qr = QRadioButton('Show a QR code and approve it with my phone (signed in to the relay)')
+        self.by_qr = QRadioButton('Show a QR code to approve with my phone')
         self.by_pw.setChecked(True)
         f.addRow('', self.by_pw)
         f.addRow('', self.by_code)
