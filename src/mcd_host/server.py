@@ -11,7 +11,9 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import __version__, docker, files, jobs, packages, procs, services, sysinfo, term
+import pwd
+
+from . import __version__, accounts, docker, files, jobs, packages, procs, services, sysinfo, term, worker
 from .store import Store
 from .util import ApiError
 
@@ -46,110 +48,184 @@ def pair(ctx, req):
     body = req.json()
     code = str(body.get('code', '')).strip().replace(' ', '')
     name = str(body.get('name', 'client')).strip()[:80] or 'client'
-    if not ctx.store.use_pair_code(code):
+    granted = ctx.store.use_pair_code(code)
+    if granted is None:
         _pair_fails.append(now)
         raise ApiError(403, 'That pairing code is wrong or has expired. Run "mcd-host pair" on the host for a new one.')
-    cid, token = ctx.store.add_client(name)
-    log.info('paired client %d (%s) from %s', cid, name, req.addr)
-    return {'token': token, 'client_id': cid}
+    cid, token = ctx.store.add_client(name, granted)
+    log.info('paired client %d (%s) from %s, accounts %s', cid, name, req.addr, granted)
+    return {'token': token, 'client_id': cid, 'accounts': granted}
+
+
+def clean_accounts(v):
+    if isinstance(v, list):
+        v = ','.join(v)
+    v = ','.join(a.strip() for a in str(v or '').split(',') if a.strip())
+    if not v:
+        raise ApiError(400, 'Choose at least one account.')
+    return v
+
+
+def need_manager(req):
+    if not accounts.is_manager(req.client):
+        raise ApiError(403, 'Only a device that may act as root can manage devices and pairing codes.')
 
 
 @route('POST', '/api/pair/code')
 def pair_code(ctx, req):
-    """A paired client (for example an mcd relay) can make a one-time code so another device can pair."""
-    minutes = max(1, min(60, int(req.json().get('minutes', 10))))
-    code = ctx.store.new_pair_code(minutes)
-    log.info('pairing code made by client %d (%s)', req.client['id'], req.client['name'])
-    return {'code': code, 'minutes': minutes}
+    """A device that may act as root (for example an mcd relay) can make one-time codes for other devices."""
+    need_manager(req)
+    b = req.json()
+    minutes = max(1, min(60, int(b.get('minutes', 10))))
+    acc = clean_accounts(b.get('accounts') or accounts.default_account())
+    code = ctx.store.new_pair_code(minutes, acc)
+    log.info('pairing code (%s) made by client %d (%s)', acc, req.client['id'], req.client['name'])
+    return {'code': code, 'minutes': minutes, 'accounts': acc}
 
 
 @route('GET', '/api/info')
 def info(ctx, req):
-    return sysinfo.info()
+    i = sysinfo.info()
+    i['account'] = account_info(req)
+    i['home'] = pwd.getpwnam(req.account).pw_dir
+    return i
+
+
+def account_info(req):
+    return {'current': req.account, 'default': accounts.default_account(), 'allowed': accounts.allowed_list(req.client),
+            'admin': accounts.is_admin(req.account), 'manager': accounts.is_manager(req.client)}
+
+
+@route('GET', '/api/accounts')
+def accounts_list(ctx, req):
+    allowed = set(accounts.allowed_list(req.client))
+    out = []
+    for p in accounts.login_accounts():
+        v = accounts.account_view(p)
+        v['allowed'] = p.pw_name in allowed
+        out.append(v)
+    return dict(account_info(req), accounts=out)
 
 
 @route('GET', '/api/clients')
 def clients(ctx, req):
-    return {'clients': ctx.store.list_clients(), 'you': req.client['id']}
+    rows = ctx.store.list_clients()
+    if not accounts.is_manager(req.client):
+        rows = [r for r in rows if r['id'] == req.client['id']]
+    return {'clients': rows, 'you': req.client['id'], 'manager': accounts.is_manager(req.client)}
 
 
 @route('POST', '/api/clients/revoke')
 def revoke(ctx, req):
-    return {'ok': ctx.store.revoke(int(req.json().get('id', 0)))}
+    cid = int(req.json().get('id', 0))
+    if cid != req.client['id']:
+        need_manager(req)
+    return {'ok': ctx.store.revoke(cid)}
 
 
-# ---------------------------------------------------------------- files
+@route('POST', '/api/clients/accounts')
+def client_accounts(ctx, req):
+    need_manager(req)
+    b = req.json()
+    cid = int(b.get('id', 0))
+    acc = clean_accounts(b.get('accounts'))
+    if cid == req.client['id'] and not ('*' in acc.split(',') or 'root' in acc.split(',')):
+        raise ApiError(400, 'You would lock yourself out of managing devices. Change this from another device or with mcd-host allow.')
+    ctx.store.set_accounts(cid, acc)
+    log.info('client %d may now act as %s (changed by %s)', cid, acc, req.client['name'])
+    return {'ok': True}
+
+
+# ---------------------------------------------------------------- files (as the chosen account)
+def fs(req, op, *args):
+    if req.account == accounts.self_name():
+        return {'list': files.listdir, 'stat': files.stat_path, 'mkdir': files.mkdir, 'rename': files.rename,
+                'copy': files.copy, 'trash': files.trash, 'delete': files.delete, 'places': files.places}[op](*args)
+    return worker.for_account(req.account).call(op, *args)
+
+
 @route('GET', '/api/fs/places')
 def fs_places(ctx, req):
-    return {'places': files.places()}
+    return {'places': fs(req, 'places')}
 
 
 @route('GET', '/api/fs/list')
 def fs_list(ctx, req):
-    return files.listdir(req.q('path'))
+    return fs(req, 'list', req.q('path'))
 
 
 @route('GET', '/api/fs/stat')
 def fs_stat(ctx, req):
-    return files.stat_path(req.q('path'))
+    return fs(req, 'stat', req.q('path'))
 
 
 @route('POST', '/api/fs/mkdir')
 def fs_mkdir(ctx, req):
-    return files.mkdir(req.json().get('path'))
+    return fs(req, 'mkdir', req.json().get('path'))
 
 
 @route('POST', '/api/fs/rename')
 def fs_rename(ctx, req):
     b = req.json()
-    return files.rename(b.get('src'), b.get('dst'))
+    return fs(req, 'rename', b.get('src'), b.get('dst'))
 
 
 @route('POST', '/api/fs/copy')
 def fs_copy(ctx, req):
     b = req.json()
-    return files.copy(b.get('src'), b.get('dst'))
+    return fs(req, 'copy', b.get('src'), b.get('dst'))
 
 
 @route('POST', '/api/fs/trash')
 def fs_trash(ctx, req):
-    return files.trash(req.json().get('path'))
+    return fs(req, 'trash', req.json().get('path'))
 
 
 @route('POST', '/api/fs/delete')
 def fs_delete(ctx, req):
-    return files.delete(req.json().get('path'))
+    return fs(req, 'delete', req.json().get('path'))
 
 
-# ---------------------------------------------------------------- docker
+# ---------------------------------------------------------------- docker (root, sudo or docker group)
+def need_docker(req):
+    if not accounts.can_docker(req.account):
+        raise ApiError(403, '%s is not allowed to use Docker (needs root, sudo or the docker group). Switch account in the top bar.' % req.account)
+
+
 @route('GET', '/api/docker/containers')
 def dk_containers(ctx, req):
+    need_docker(req)
     return {'containers': docker.containers()}
 
 
 @route('GET', '/api/docker/images')
 def dk_images(ctx, req):
+    need_docker(req)
     return {'images': docker.images()}
 
 
 @route('GET', '/api/docker/inspect')
 def dk_inspect(ctx, req):
+    need_docker(req)
     return docker.inspect(req.q('id'))
 
 
 @route('GET', '/api/docker/logs')
 def dk_logs(ctx, req):
+    need_docker(req)
     return docker.logs(req.q('id'), int(req.q('tail', '300')))
 
 
 @route('POST', '/api/docker/action')
 def dk_action(ctx, req):
+    need_docker(req)
     b = req.json()
     return docker.action(str(b.get('id', '')), str(b.get('action', '')))
 
 
 @route('POST', '/api/docker/image/remove')
 def dk_rmi(ctx, req):
+    need_docker(req)
     return docker.remove_image(str(req.json().get('id', '')))
 
 
@@ -166,11 +242,14 @@ def sv_status(ctx, req):
 
 @route('GET', '/api/services/journal')
 def sv_journal(ctx, req):
+    if not (accounts.is_admin(req.account) or {'adm', 'systemd-journal'} & set(accounts.groups_of(req.account))):
+        raise ApiError(403, '%s cannot read the system journal (needs root, sudo, adm or systemd-journal).' % req.account)
     return services.journal(req.q('name'), int(req.q('lines', '300')))
 
 
 @route('POST', '/api/services/action')
 def sv_action(ctx, req):
+    accounts.need_admin(req.account, 'start or stop services')
     b = req.json()
     return services.action(str(b.get('name', '')), str(b.get('action', '')))
 
@@ -184,7 +263,15 @@ def pr_list(ctx, req):
 @route('POST', '/api/processes/signal')
 def pr_kill(ctx, req):
     b = req.json()
-    return procs.kill(b.get('pid', 0), str(b.get('signal', 'term')))
+    pid = int(b.get('pid', 0))
+    if req.account != 'root':
+        try:
+            owner = os.stat('/proc/%d' % pid).st_uid
+        except OSError:
+            raise ApiError(404, 'That process has already ended.')
+        if owner != pwd.getpwnam(req.account).pw_uid:
+            raise ApiError(403, 'That process belongs to another account. Switch to root to end it.')
+    return procs.kill(pid, str(b.get('signal', 'term')))
 
 
 # ---------------------------------------------------------------- packages and jobs
@@ -205,6 +292,7 @@ def pk_search(ctx, req):
 
 @route('POST', '/api/packages/action')
 def pk_action(ctx, req):
+    accounts.need_admin(req.account, 'install or remove software')
     b = req.json()
     return packages.act(str(b.get('action', '')), b.get('packages') or [])
 
@@ -222,6 +310,65 @@ def jb_get(ctx, req, jid):
     return j
 
 
+# ---------------------------------------------------------------- users and groups
+def need_root_agent():
+    if os.geteuid() != 0:
+        raise ApiError(403, 'The agent does not run as root, so it cannot manage accounts. Reinstall it with install.sh.')
+
+
+@route('GET', '/api/users')
+def us_list(ctx, req):
+    return {'accounts': [accounts.account_view(p) for p in accounts.login_accounts()], 'you': req.account,
+            'admin': accounts.is_admin(req.account)}
+
+
+@route('POST', '/api/users/add')
+def us_add(ctx, req):
+    accounts.need_admin(req.account, 'add accounts')
+    need_root_agent()
+    b = req.json()
+    return accounts.add_account(str(b.get('name', '')), str(b.get('full_name', '')), str(b.get('password', '')), bool(b.get('admin')))
+
+
+@route('POST', '/api/users/password')
+def us_password(ctx, req):
+    b = req.json()
+    name = str(b.get('name', ''))
+    if name != req.account:
+        accounts.need_admin(req.account, 'change other accounts\' passwords')
+    need_root_agent()
+    accounts.set_password(name, str(b.get('password', '')))
+    log.info('password of %s changed by %s acting as %s', name, req.client['name'], req.account)
+    return {'ok': True}
+
+
+@route('POST', '/api/users/set')
+def us_set(ctx, req):
+    accounts.need_admin(req.account, 'change accounts')
+    need_root_agent()
+    b = req.json()
+    name = str(b.get('name', ''))
+    if 'admin' in b:
+        accounts.set_admin(name, bool(b['admin']))
+    if 'docker' in b:
+        accounts.set_docker(name, bool(b['docker']))
+    if 'locked' in b:
+        if name in ('root', accounts.default_account()) and b['locked']:
+            raise ApiError(400, 'Refusing to lock %s.' % name)
+        accounts.set_locked(name, bool(b['locked']))
+    log.info('account %s changed (%s) by %s acting as %s', name, b, req.client['name'], req.account)
+    return {'ok': True}
+
+
+@route('POST', '/api/users/delete')
+def us_delete(ctx, req):
+    accounts.need_admin(req.account, 'delete accounts')
+    need_root_agent()
+    b = req.json()
+    accounts.delete_account(str(b.get('name', '')), bool(b.get('remove_home')))
+    return {'ok': True}
+
+
 # ---------------------------------------------------------------- plumbing
 class Req:
     def __init__(self, h, path, query):
@@ -231,6 +378,9 @@ class Req:
         self.addr = h.client_address[0]
         self.client = None
         self._json = None
+        self.consumed = False   # body fully read (or there was none)
+        self.streaming = False  # body is being streamed (upload)
+        self.started = False    # some of a streamed body was read
 
     def q(self, k, default=None):
         v = self.query.get(k)
@@ -240,7 +390,9 @@ class Req:
         n = int(self.h.headers.get('Content-Length') or 0)
         if n > limit:
             raise ApiError(413, 'Request too large.')
-        return self.h.rfile.read(n) if n else b''
+        data = self.h.rfile.read(n) if n else b''
+        self.consumed = True
+        return data
 
     def json(self):
         if self._json is None:
@@ -269,6 +421,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Content-Type', ctype)
         self.send_header('Content-Length', str(len(data)))
         self.send_header('Cache-Control', 'no-store')
+        if self.close_connection:
+            self.send_header('Connection', 'close')
         self.end_headers()
         self.wfile.write(data)
 
@@ -280,6 +434,7 @@ class Handler(BaseHTTPRequestHandler):
         if not c:
             raise ApiError(401, 'This client is not paired with this host (or was removed). Pair it again.')
         req.client = c
+        req.account = accounts.resolve(c, self.headers.get('X-Run-As', ''))
 
     def _handle(self, method):
         ctx = self.server.ctx
@@ -292,7 +447,10 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == '/api/fs/write' and method == 'PUT':
                 self._auth(req)
                 n = int(self.headers.get('Content-Length') or 0)
-                return self._send(200, files.write_stream(req.q('path'), self.rfile, n))
+                req.streaming = True
+                out = self._upload(req, n)
+                req.consumed = True
+                return self._send(200, out)
             if u.path == '/api/term' and method == 'GET':
                 self._auth(req)
                 return self._term(req)
@@ -305,18 +463,69 @@ class Handler(BaseHTTPRequestHandler):
             raise ApiError(404, 'Unknown API call.')
         except ApiError as e:
             self.close_connection = self.close_connection or e.status in (401, 413)
+            self._finish_body(req)
             self._send(e.status, {'error': e.message})
         except (BrokenPipeError, ConnectionResetError, ssl.SSLError):
             self.close_connection = True
         except Exception as e:  # keep the agent alive, report the problem
             log.exception('error in %s %s', method, u.path)
+            self._finish_body(req)
             try:
                 self._send(500, {'error': 'Host error: %s' % e})
             except OSError:
                 self.close_connection = True
 
+    def _finish_body(self, req):
+        """After an error, make sure no unread body is left in a kept-alive
+        stream: read a small one away, otherwise drop the connection."""
+        if req.consumed or self.close_connection:
+            return
+        try:
+            n = int(self.headers.get('Content-Length') or 0)
+        except ValueError:
+            n = -1
+        if n == 0:
+            return
+        limit = (64 << 20) if not req.started else 0
+        if (req.streaming and req.started) or n < 0 or n > max(limit, 4 << 20):
+            self.close_connection = True
+            return
+        try:
+            while n > 0:
+                chunk = self.rfile.read(min(1 << 20, n))
+                if not chunk:
+                    break
+                n -= len(chunk)
+        except OSError:
+            self.close_connection = True
+
+    def _upload(self, req, n):
+        if req.account == accounts.self_name():
+            return files.write_stream(req.q('path'), self.rfile, n, lambda: setattr(req, 'started', True))
+        w = worker.for_account(req.account)
+        res, fds = w.call('open_write', req.q('path'))
+        ok = False
+        req.started = True
+        try:
+            with os.fdopen(fds[0], 'wb') as f:
+                left = n
+                while left > 0:
+                    chunk = self.rfile.read(min(1 << 20, left))
+                    if not chunk:
+                        raise ApiError(400, 'Upload was cut off.')
+                    f.write(chunk)
+                    left -= len(chunk)
+            ok = True
+        finally:
+            out = w.call('finish_write', req.q('path'), res['tmp'], ok)
+        return out
+
     def _download(self, req):
-        f, size = files.open_read(req.q('path'))
+        if req.account == accounts.self_name():
+            f, size = files.open_read(req.q('path'))
+        else:
+            res, fds = worker.for_account(req.account).call('open_read', req.q('path'))
+            f, size = os.fdopen(fds[0], 'rb'), res['size']
         with f:
             self.send_response(200)
             self.send_header('Content-Type', 'application/octet-stream')
@@ -342,7 +551,7 @@ class Handler(BaseHTTPRequestHandler):
         self.close_connection = True
         self.connection.settimeout(None)
         log.info('terminal opened by %s (%s)', req.client['name'], req.addr)
-        term.session(self.connection, cols, rows, req.q('cwd'))
+        term.session(self.connection, cols, rows, req.q('cwd'), req.account)
 
     def do_GET(self):
         self._handle('GET')
@@ -408,6 +617,7 @@ def fingerprint(cert_path):
 def serve(state_dir, host, port):
     cert, key = ensure_cert(state_dir)
     ctx = Ctx(state_dir)
+    ctx.version, ctx.listen, ctx.fingerprint = __version__, '%s:%d' % (host or '0.0.0.0', port), fingerprint(cert)
     srv = Server((host, port), Handler)
     srv.ctx = ctx
     sslctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -417,6 +627,11 @@ def serve(state_dir, host, port):
     log.info('mcd-host %s listening on https://%s:%d', __version__, host or '*', port)
     log.info('certificate fingerprint %s', fingerprint(cert))
     threading.Thread(target=procs.processes, daemon=True).start()  # prime CPU sampling
+    from . import control
+    try:
+        control.start(ctx)
+    except OSError as e:
+        log.warning('no control socket: %s', e)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

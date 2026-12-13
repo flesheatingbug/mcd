@@ -125,6 +125,13 @@ class Endpoint:
         self.fingerprint = d.get('fingerprint', '')
         self.token = d.get('token', '')
         self.relay = d.get('relay') or None          # {'url': 'https://relay.example', 'key': '...'} or None
+        self.run_as = d.get('account', '')           # host account to act as ('' = the device's default)
+
+    def auth_headers(self):
+        h = {'Authorization': 'Bearer ' + self.token}
+        if self.run_as:
+            h['X-Run-As'] = self.run_as
+        return h
 
     def hostport(self):
         a = self.address.strip()
@@ -240,7 +247,7 @@ class Host:
     def request(self, method, path, params=None, body=None, raw=False, timeout=30, headers=None, retry=True):
         if params:
             path += '?' + urllib.parse.urlencode(params)
-        h = {'Authorization': 'Bearer ' + self.ep.token}
+        h = self.ep.auth_headers()
         if isinstance(body, (dict, list)):
             body = json.dumps(body).encode()
             h['Content-Type'] = 'application/json'
@@ -279,7 +286,7 @@ class Host:
     def download(self, path, dest, progress=None):
         c = _Conn(self.ep, 60)
         try:
-            c.request('GET', '/api/fs/read?' + urllib.parse.urlencode({'path': path}), headers={'Authorization': 'Bearer ' + self.ep.token})
+            c.request('GET', '/api/fs/read?' + urllib.parse.urlencode({'path': path}), headers=self.ep.auth_headers())
             r = c.getresponse()
             if r.status >= 400:
                 try:
@@ -308,7 +315,8 @@ class Host:
         c = _Conn(self.ep, 60)
         try:
             c.putrequest('PUT', '/api/fs/write?' + urllib.parse.urlencode({'path': path}))
-            c.putheader('Authorization', 'Bearer ' + self.ep.token)
+            for k, v in self.ep.auth_headers().items():
+                c.putheader(k, v)
             c.putheader('Content-Length', str(size))
             c.endheaders()
             done = 0
@@ -340,8 +348,9 @@ class Host:
     def open_terminal(self, cols, rows, cwd=None):
         s, _ = self.ep.connect(15)
         q = urllib.parse.urlencode(dict(cols=cols, rows=rows, **({'cwd': cwd} if cwd else {})))
-        s.sendall(('GET /api/term?%s HTTP/1.1\r\nHost: mcd-host\r\nAuthorization: Bearer %s\r\nConnection: Upgrade\r\n'
-                   'Upgrade: mcd-term\r\n\r\n' % (q, self.ep.token)).encode())
+        extra = ''.join('%s: %s\r\n' % kv for kv in self.ep.auth_headers().items())
+        s.sendall(('GET /api/term?%s HTTP/1.1\r\nHost: mcd-host\r\n%sConnection: Upgrade\r\n'
+                   'Upgrade: mcd-term\r\n\r\n' % (q, extra)).encode())
         head = b''
         while b'\r\n\r\n' not in head:
             c = s.recv(1)

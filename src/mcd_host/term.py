@@ -42,16 +42,25 @@ def _child_setup():
     fcntl.ioctl(0, termios.TIOCSCTTY, 0)
 
 
-def session(sock, cols=80, rows=24, cwd=None):
-    pw = pwd.getpwuid(os.geteuid())
+def session(sock, cols=80, rows=24, cwd=None, account=None):
+    pw = pwd.getpwnam(account) if account else pwd.getpwuid(os.geteuid())
+    as_other = pw.pw_uid != os.geteuid()
     shell = pw.pw_shell if pw.pw_shell and os.path.exists(pw.pw_shell) and 'nologin' not in pw.pw_shell else '/bin/bash'
     master, slave = os.openpty()
     _setsize(slave, cols, rows)
+    if as_other:
+        try:
+            os.fchown(slave, pw.pw_uid, -1)
+        except OSError:
+            pass
     env = {'TERM': 'xterm-256color', 'COLORTERM': 'truecolor', 'HOME': pw.pw_dir, 'USER': pw.pw_name, 'LOGNAME': pw.pw_name,
            'SHELL': shell, 'PATH': os.environ.get('PATH', '/usr/local/bin:/usr/bin:/bin'), 'LANG': os.environ.get('LANG', 'C.UTF-8')}
     start = cwd if cwd and os.path.isdir(cwd) else pw.pw_dir
+    extra = dict(user=pw.pw_uid, group=pw.pw_gid, extra_groups=os.getgrouplist(pw.pw_name, pw.pw_gid)) if as_other else {}
+    if as_other and not os.access(start, os.X_OK):
+        start = pw.pw_dir if os.path.isdir(pw.pw_dir) else '/'
     proc = subprocess.Popen([shell, '-l'], stdin=slave, stdout=slave, stderr=slave, cwd=start, env=env,
-                            preexec_fn=_child_setup, close_fds=True)
+                            preexec_fn=_child_setup, close_fds=True, **extra)
     os.close(slave)
     reader = FrameReader()
     try:

@@ -1,0 +1,40 @@
+"""`mcd` command: the client by default, `mcd host ...` for the host agent.
+
+The host side only needs the Python standard library, so a headless server
+runs `mcd host serve` without Qt installed. The client imports Qt lazily.
+"""
+import sys
+
+USAGE = """usage: mcd [--background] [--open HOST]     open the client
+       mcd host {serve,pair,clients,allow,revoke,fingerprint,status} ...
+       mcd hosting {on,off,status}           turn hosting this computer on or off
+       mcd --version"""
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv[:1] in (['host'], ['serve']):
+        from mcd_host.__main__ import main as host_main
+        return host_main(argv[1:] if argv[0] == 'host' else argv)
+    if argv[:1] == ['hosting']:
+        from mcd_host import service
+        return service.cli(argv[1:])
+    if argv[:1] in (['-h'], ['--help']):
+        print(USAGE)
+        return 0
+    if argv[:1] == ['--version']:
+        from mcd_host import __version__
+        print('mcd ' + __version__)
+        return 0
+    try:
+        from mcd_client.main import main as client_main
+    except ImportError as e:
+        print('The app is not installed on this computer (%s).\n'
+              'This looks like a headless install: use `mcd host ...` and `mcd hosting ...`,\n'
+              'or install the app with: sudo ./install.sh --desktop\n\n%s' % (e, USAGE), file=sys.stderr)
+        return 1
+    return client_main(argv)
+
+
+if __name__ == '__main__':
+    sys.exit(main())

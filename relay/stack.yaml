@@ -1,0 +1,70 @@
+---
+# mcd relay — stack file for Dockhand, Dockge, Portainer or any Compose tool.
+# Paste this into a new stack (or save it as compose.yaml in your stacks folder).
+# The image is built automatically from the GitHub repo and published to GHCR.
+#
+# First run: open http://<your-server>:7421 and create the administrator account
+# (or fill in ADMIN_USER / ADMIN_PASSWORD below).
+# Client: Add Host… → From a relay (sign in) → http(s)://<this relay>
+#
+# Maintenance:
+#   docker exec mcd-relay python -m app.cli list-users
+#   docker exec -it mcd-relay python -m app.cli reset-password <username>
+#   docker exec mcd-relay python -m app.cli disable-2fa <username>
+
+services:
+  mcd-relay:
+    image: ghcr.io/flesheatingbug/mcd-relay:latest
+    container_name: mcd-relay
+    environment:
+      # ── file ownership (run `id` on the host to get your numbers) ──
+      - PUID=1000
+      - PGID=1000
+      - TZ=Europe/Dublin
+
+      # ── optional: auto-create the first admin account ──
+      # Leave blank to create it in the web page on first run instead.
+      - ADMIN_USER=
+      - ADMIN_PASSWORD=
+
+      # ── reverse proxy ──
+      # true = trust X-Forwarded-For / X-Forwarded-Proto (Nginx Proxy Manager, Traefik, etc.)
+      # Behind Nginx Proxy Manager turn on "Websockets support" for the proxy host (the tunnel needs it).
+      - TRUST_PROXY=true
+
+      # ── which hosts the relay may reach ──
+      # Strongly recommended: only these networks/addresses (comma separated), e.g. 192.168.1.0/24
+      # Empty = any private address, including other containers on this Docker host.
+      - TUNNEL_ALLOW=
+
+      # days a dashboard sign-in stays valid
+      - SESSION_DAYS=7
+
+    volumes:
+      # Data directory (database). Change to wherever you keep app data, e.g.
+      #   /opt/mcd-relay/data:/config
+      #   /mnt/storage/appdata/mcd-relay:/config
+      - /opt/mcd-relay/data:/config
+
+    ports:
+      # host:container — remove this block when using a reverse proxy on a shared Docker network
+      - 7421:7421
+
+    restart: unless-stopped
+
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:7421/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+    # ── Nginx Proxy Manager (or any other reverse proxy on a shared network) ──
+    # 1. Remove the "ports" block above.
+    # 2. Uncomment the lines below and change "myown" to your proxy's Docker network name.
+    # networks:
+    #   - myown
+
+# networks:
+#   myown:
+#     external: true

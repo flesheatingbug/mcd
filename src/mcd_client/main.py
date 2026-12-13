@@ -5,7 +5,7 @@ import sys
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog='mcd-client', description='Mirror Clone Desktop client')
+    ap = argparse.ArgumentParser(prog='mcd', description='Mirror Clone Desktop client')
     ap.add_argument('--background', action='store_true', help='start in the system tray')
     ap.add_argument('--open', metavar='HOST', help='open the desktop of this saved host (name)')
     a = ap.parse_args(argv)
