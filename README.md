@@ -198,9 +198,15 @@ Copy and paste uses your computer's normal clipboard, so it works between hosts,
 * Each client gets its own token (stored hashed on the host); remove one with `mcd-host revoke` or Settings → Paired Devices.
 * A paired client can do what the agent's user can do. Keep port 7420 on your LAN (or behind the relay), not open to the internet.
 
+## Android
+
+[`android/`](android): a Kotlin app that draws the same desktops on a phone. Scan a QR code from the relay to sign the
+phone in or pair a host, or scan the QR code another app shows (*Add Host → From a relay → Show a QR code*) to let
+that device into the relay. It has a Quick Settings tile for background sync. See [android/README.md](android/README.md).
+
 ## Not done yet
 
-KDE Plasma host look and a Plasma-style shell (next phase), Android and Windows
+KDE Plasma host look and a Plasma-style shell (next phase), Windows
 clients, folder uploads, pushed live events (apps poll for now), opening a host app's web UI through the relay.
 
 ## Protocol (v1)

@@ -30,7 +30,7 @@ class McdApp : Application() {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH_SYNC, "Background sync", NotificationManager.IMPORTANCE_MIN))
         nm.createNotificationChannel(NotificationChannel(CH_UPDATES, "Updates", NotificationManager.IMPORTANCE_DEFAULT))
-        if (store.settings.background) SyncService.start(this)
+        if (store.settings.background) runCatching { SyncService.start(this) } // may be refused when started in the background
         Updater.schedule(this)
     }
 
