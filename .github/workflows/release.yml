@@ -1,0 +1,85 @@
+name: Release
+
+# Push a tag like v0.3.1 (it must match __version__ in src/mcd_host/__init__.py).
+# Each platform job uploads an artifact named release-<platform> holding its file(s) and a
+# platform.json; the publish job builds latest.json from them and makes the GitHub release.
+# See docs/UPDATES.md.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to release, e.g. v0.3.1 (must already exist)'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      tag: ${{ steps.v.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - id: v
+        run: |
+          TAG="${{ inputs.tag || github.ref_name }}"
+          VER=$(sed -n "s/^__version__ = '\(.*\)'/\1/p" src/mcd_host/__init__.py)
+          [ "v$VER" = "$TAG" ] || { echo "Tag $TAG does not match __version__ $VER"; exit 1; }
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+  linux:
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.tag }}
+      - name: Build the Linux tarball
+        run: |
+          V=${{ needs.version.outputs.version }}
+          mkdir -p out "stage/mcd-$V"
+          cp -r install.sh uninstall.sh src host README.md "stage/mcd-$V/"
+          find stage -name __pycache__ -prune -exec rm -rf {} +
+          tar -C stage -czf "out/mcd-linux-$V.tar.gz" "mcd-$V"
+          printf '{"platform": "linux", "file": "mcd-linux-%s.tar.gz", "install": "sudo ./install.sh"}\n' "$V" > out/platform.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: out/
+
+  # Other platforms add a job here that uploads release-<platform> (see docs/UPDATES.md)
+  # and add it to publish.needs.
+
+  publish:
+    needs: [version, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.tag }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: dist
+      - name: Write latest.json
+        run: |
+          python3 .github/scripts/manifest.py dist "${{ needs.version.outputs.version }}" "${{ needs.version.outputs.tag }}" "${{ github.repository }}" > latest.json
+          cat latest.json
+          mkdir upload && cp latest.json upload/
+          find dist -type f ! -name platform.json -exec cp {} upload/ \;
+      - name: Make the release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.version.outputs.tag }}
+          name: Mirror Clone Desktop ${{ needs.version.outputs.version }}
+          generate_release_notes: true
+          make_latest: true
+          files: upload/*

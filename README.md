@@ -89,6 +89,13 @@ the terminal, trash, processes and permissions are that account's.
 * Docker needs root, sudo or the docker group; installing software, starting services and the full journal need an
   administrator. Other accounts only see and end their own processes.
 
+### Updates
+
+Desktops install new releases by themselves (servers only when you turn it on): `mcd update` checks and installs,
+`mcd update --auto on|off` switches automatic installs, and *Settings → This app → Updates* does the same in the app.
+Releases come from GitHub (`latest.json` on the newest release); how it works and how other platforms plug in is in
+[docs/UPDATES.md](docs/UPDATES.md).
+
 ### Using the app
 
 * **Background / tray:** closing windows keeps it in the system tray (Plasma's tray). Settings has

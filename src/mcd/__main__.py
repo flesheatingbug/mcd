@@ -8,6 +8,7 @@ import sys
 USAGE = """usage: mcd [--background] [--open HOST]     open the client
        mcd host {serve,pair,clients,allow,revoke,fingerprint,status} ...
        mcd hosting {on,off,status}           turn hosting this computer on or off
+       mcd update [--check] [--auto on|off]  check for and install updates
        mcd --version"""
 
 
@@ -16,6 +17,9 @@ def main(argv=None):
     if argv[:1] in (['host'], ['serve']):
         from mcd_host.__main__ import main as host_main
         return host_main(argv[1:] if argv[0] == 'host' else argv)
+    if argv[:1] == ['update']:
+        from mcd_host import update
+        return update.cli(argv[1:])
     if argv[:1] == ['hosting']:
         from mcd_host import service
         return service.cli(argv[1:])

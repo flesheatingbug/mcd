@@ -283,6 +283,8 @@ class Controller:
 
     def start(self, background=False, open_name=None):
         self.app.setQuitOnLastWindowClosed(False)
+        self._upd_timer = QTimer(self.app, interval=10 * 60 * 1000, timeout=self._check_updated)
+        self._upd_timer.start()
         if self.cfg.settings.get('lock'):
             if background:
                 self.locked = True  # tray only; asks when you open something
@@ -327,6 +329,9 @@ class Controller:
         if self.cfg.settings.get('lock') and not self.locked:
             m.addAction('Lock now', self.lock_now)
         m.addAction('Settings…', self.show_settings)
+        from . import updates
+        if updates.restart_needed():
+            m.addAction('Restart to finish updating', lambda: (updates.restart_app(), self.quit()))
         m.addSeparator()
         m.addAction('Quit', self.quit)
         self._tray_menu = m
@@ -420,6 +425,16 @@ class Controller:
                 self.show_hosts()
         elif not self.desks:
             self.hint_tray()
+
+    def _check_updated(self):
+        from . import updates
+        if updates.restart_needed() and not getattr(self, '_told_update', False):
+            self._told_update = True
+            self.rebuild_tray()
+            if self.tray:
+                self.tray.showMessage('Mirror Clone Desktop was updated',
+                                      'Restart the app to use the new version (tray menu → Restart to finish updating).',
+                                      app_icon(), 8000)
 
     def quit(self):
         for d in list(self.desks.values()):

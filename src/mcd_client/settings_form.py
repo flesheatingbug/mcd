@@ -83,6 +83,11 @@ class ClientSettingsForm(QWidget):
         self.idle.currentIndexChanged.connect(self.save)
         f.addRow('Ask for it', self.idle)
         self._pw_ui()
+        from . import updates
+        if updates.supported():
+            self.updates = updates.UpdatesRow()
+            f.addRow('Updates', self.updates)
+            f.addRow('', self.updates.auto)
 
     def _pw_ui(self):
         on = bool(self.cfg.settings.get('lock'))
