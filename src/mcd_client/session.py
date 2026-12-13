@@ -12,6 +12,7 @@ from .net import Endpoint, Host, HostError
 class HostSession(QObject):
     status = Signal(bool, str)     # online, message
     info = Signal(dict)            # fresh /api/info
+    account_changed = Signal(str)  # now acting as this host account
 
     def __init__(self, cfg, host_cfg):
         super().__init__()
@@ -20,13 +21,31 @@ class HostSession(QObject):
         self.api = Host(Endpoint(host_cfg))
         self.snap = Snapshot(host_cfg['id'])
         self.online = None
-        self.last_info = self.snap.get('/api/info') or {}
+        self.last_info = self.snap.get(self._key('/api/info')) or {}
         self.clock_offset = 0.0
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.sync)
         self.flush_timer = QTimer(self)
         self.flush_timer.timeout.connect(self.snap.flush)
         self.flush_timer.start(15000)
+
+    def _key(self, key):
+        acc = self.api.ep.run_as
+        return key if not acc else 'as:%s|%s' % (acc, key)
+
+    def account(self):
+        """The host account this desktop acts as (from the host; falls back to the saved choice)."""
+        return (self.last_info.get('account') or {}).get('current') or self.api.ep.run_as or ''
+
+    def set_account(self, name):
+        """Act as another host account from now on (like switching user on the host)."""
+        self.hc['account'] = name
+        self.cfg.save()
+        self.api.close()
+        self.api.ep.run_as = name
+        self.last_info = dict(self.last_info, account=dict(self.last_info.get('account') or {}, current=name))
+        self.account_changed.emit(name)
+        self.sync()
 
     def start(self):
         self.sync()
@@ -53,7 +72,7 @@ class HostSession(QObject):
         self.call('GET', '/api/info', cb=got, cache=True)
 
     def call(self, method, path, params=None, body=None, cb=None, owner=None, cache=False, timeout=30):
-        key = path + ('?' + urllib.parse.urlencode(sorted(params.items())) if params else '')
+        key = self._key(path + ('?' + urllib.parse.urlencode(sorted(params.items())) if params else ''))
 
         def work():
             if method == 'GET':

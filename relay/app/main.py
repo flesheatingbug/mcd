@@ -636,6 +636,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path == '/api/tunnel' and method == 'GET':
                 return self.tunnel(ctx, req)
+            if path == '/health':
+                return self.send(200, {'ok': True, 'version': VERSION})
             if method == 'GET' and not path.startswith('/api/') and self.static(path):
                 return
             for m, rx, auth, fn in ROUTES:

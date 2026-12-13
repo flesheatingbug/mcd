@@ -95,11 +95,13 @@ def open_read(path):
         raise _oserr(e)
 
 
-def write_stream(path, rfile, length):
+def write_stream(path, rfile, length, on_open=None):
     path = clean(path)
     tmp = path + '.mcd-part'
     try:
         with open(tmp, 'wb') as f:
+            if on_open:
+                on_open()
             left = length
             while left > 0:
                 chunk = rfile.read(min(1 << 20, left))

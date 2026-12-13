@@ -319,6 +319,11 @@ class Controller:
         if self.cfg.hosts:
             m.addSeparator()
         m.addAction('Hosts…', self.show_hosts)
+        self._host_act = m.addAction('Host this computer')
+        self._host_act.setCheckable(True)
+        self._host_act.setEnabled(False)
+        self._host_act.triggered.connect(self._tray_hosting)
+        self._update_host_act()
         if self.cfg.settings.get('lock') and not self.locked:
             m.addAction('Lock now', self.lock_now)
         m.addAction('Settings…', self.show_settings)
@@ -326,6 +331,27 @@ class Controller:
         m.addAction('Quit', self.quit)
         self._tray_menu = m
         self.tray.setContextMenu(m)
+
+    def _update_host_act(self):
+        from .hosting import hosting_state
+        act = self._host_act
+
+        def got(st, err):
+            try:
+                st = st or {}
+                act.setEnabled(bool(st.get('installed')))
+                act.setChecked(bool(st.get('active')))
+                act.setText('Host this computer' if st.get('installed') else 'Hosting not installed')
+            except RuntimeError:  # menu was rebuilt meanwhile
+                pass
+        tasks.run(hosting_state, got)
+
+    def _tray_hosting(self, on):
+        from .hosting import set_hosting
+        if not self.unlocked():
+            self._update_host_act()
+            return
+        set_hosting(on, None, self._update_host_act)
 
     def hint_tray(self):
         if self.tray and not self._hinted:
@@ -344,10 +370,16 @@ class Controller:
         if not self.unlocked():
             return
         if not self.settings_win:
-            self.settings_win = ClientSettingsForm(self.cfg)
+            from PySide6.QtWidgets import QTabWidget
+            from .hosting import HostingPanel
+            self.settings_win = QTabWidget()
+            self.settings_win.addTab(ClientSettingsForm(self.cfg), 'This app')
+            hp = HostingPanel()
+            hp.changed.connect(lambda _on: self.tray and self._update_host_act())
+            self.settings_win.addTab(hp, 'Hosting')
             self.settings_win.setWindowTitle('Mirror Clone Desktop settings')
             self.settings_win.setWindowIcon(app_icon())
-            self.settings_win.resize(520, 300)
+            self.settings_win.resize(620, 460)
         self.settings_win.show()
         self.settings_win.raise_()
 

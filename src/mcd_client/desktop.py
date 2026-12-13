@@ -13,9 +13,9 @@ RESOLUTIONS = ['window', 'fullscreen', '1280x720', '1366x768', '1600x900', '1920
 
 
 def app_registry():
-    from .apps import docker, editor, files, monitor, services, settings, software, terminal
+    from .apps import docker, editor, files, monitor, services, settings, software, terminal, users
     reg = [files.FilesApp, terminal.TerminalApp, docker.DockerApp, services.ServicesApp, monitor.MonitorApp,
-           software.SoftwareApp, editor.EditorApp, settings.SettingsApp]
+           software.SoftwareApp, editor.EditorApp, users.UsersApp, settings.SettingsApp]
     return {c.app_id: c for c in reg}
 
 
@@ -38,6 +38,13 @@ class TopBar(QWidget):
         self.clock.setToolButtonStyle(Qt.ToolButtonTextOnly)
         lay.addWidget(self.clock)
         lay.addStretch(1)
+        self.who = QToolButton()
+        self.who.setObjectName('AccountChip')
+        self.who.setPopupMode(QToolButton.InstantPopup)
+        self.who_menu = QMenu(self)
+        self.who.setMenu(self.who_menu)
+        self.who_menu.aboutToShow.connect(self._fill_accounts)
+        lay.addWidget(self.who)
         self.state = QToolButton()
         self.state.setPopupMode(QToolButton.InstantPopup)
         self.menu = QMenu(self)
@@ -52,6 +59,36 @@ class TopBar(QWidget):
         ts = self.desk.session.host_time()
         self.clock.setText(time.strftime('%a %d %b  %H:%M', time.localtime(ts)))
         self.clock.setToolTip('Time on %s (your time zone)' % self.desk.session.hc['name'])
+
+    def set_account(self, info):
+        acc = (info or {}).get('account') or {}
+        cur = self.desk.session.account() or acc.get('current') or '?'
+        self.who.setText('\U0001F464 ' + cur)
+        root = cur == 'root'
+        self.who.setStyleSheet('QToolButton::menu-indicator { image: none; }' +
+                               ('QToolButton { background: #c01c28; color: white; border-radius: 10px; padding: 1px 10px; }'
+                                if root else ''))
+        self.who.setToolTip('Acting as %s on this host%s. Click to switch account.'
+                            % (cur, ' (administrator: be careful)' if root else ''))
+
+    def _fill_accounts(self):
+        m = self.who_menu
+        m.clear()
+        info = self.desk.session.last_info or {}
+        acc = info.get('account') or {}
+        cur = self.desk.session.account()
+        t = m.addAction('Act on this host as…')
+        t.setEnabled(False)
+        for name in acc.get('allowed') or [cur]:
+            a = m.addAction(('\u2713 ' if name == cur else '    ') + name + ('   (administrator)' if name == 'root' else ''))
+            a.setEnabled(name != cur)
+            a.triggered.connect(lambda _=False, n=name: self.desk.switch_account(n))
+        if acc.get('default'):
+            m.addSeparator()
+            d = m.addAction('Default for this device: %s' % (acc.get('default')))
+            d.setEnabled(False)
+        m.addSeparator()
+        m.addAction('Users & Groups…', lambda: self.desk.open_app('users', reuse=True))
 
     def set_status(self, online, name):
         col = '#57e389' if online else ('#f66151' if online is False else '#c0bfbc')
@@ -239,6 +276,7 @@ class DesktopWindow(QWidget):
         session.status.connect(self._status)
         session.info.connect(self._info)
         self._status(session.online, '')
+        self.topbar.set_account(info)
         QShortcut(QKeySequence('Ctrl+Alt+A'), self, self.toggle_overview)
         QShortcut(QKeySequence('Ctrl+Alt+T'), self, lambda: self.open_app('terminal'))
         QShortcut(QKeySequence('Ctrl+Alt+E'), self, lambda: self.open_app('files'))
@@ -292,6 +330,28 @@ class DesktopWindow(QWidget):
 
     def _info(self, info):
         self._build_menu()
+        self.topbar.set_account(info)
+        if getattr(self, '_reopen', None) and (info.get('account') or {}).get('current') == self.session.account():
+            self._reopen_apps()
+
+    def switch_account(self, name):
+        """Like switching user on the host: windows close and reopen acting as the new account."""
+        wins = self.app_windows()
+        if any(not w.can_close() for w in wins):
+            return
+        reopen = [w.app_id for w in wins if w.app_id not in ('editor',)]
+        for s in self.workspace.subWindowList():
+            s.close()
+        self._reopen = [a for a in dict.fromkeys(reopen) if a in self.registry]
+        self.session.set_account(name)
+        self.topbar.set_account(self.session.last_info)
+        # reopen once the host has answered as the new account (home folder, rights...)
+        QTimer.singleShot(8000, self._reopen_apps)
+
+    def _reopen_apps(self):
+        apps, self._reopen = getattr(self, '_reopen', []), []
+        for aid in apps:
+            self.open_app(aid)
 
     def _activated(self, sub):
         for s in self.workspace.subWindowList():

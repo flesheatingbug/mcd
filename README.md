@@ -10,49 +10,90 @@ the host's OS from that data and acts on the host directly.
 ```
  CachyOS laptop                                          headless Debian server
  ┌────────────────────────┐   TLS (pinned cert)         ┌───────────────────────────┐
- │ mcd-client             │ ──────────────────────────▶ │ mcd-host  (systemd)       │
+ │ mcd  (the app)         │ ──────────────────────────▶ │ mcd host serve  (systemd) │
  │  tray icon, host list  │   JSON API + terminal text  │  files · docker · systemd │
  │  drawn Debian desktop  │                             │  processes · apt · PTY    │
+ │  + hosting, can be off │                             │  users & groups           │
  └───────────┬────────────┘                             └─────────────▲─────────────┘
              │  from outside your network (optional)                  │
              └──────▶  mcd-relay (Docker)  ── raw pipe, cannot read ──┘
 ```
 
-| Part | Where | What |
-|---|---|---|
-| [`host/`](host) | the machine you open (Debian server first; Arch works too) | Python 3 stdlib agent, HTTPS on port 7420, systemd service |
-| [`client/`](client) | the machine you sit at (CachyOS / KDE) | PySide6 (Qt 6) app with tray icon; draws the host's desktop |
-| [`relay/`](relay) | Docker on the host's network | optional: users, passwords, 2FA, devices and hosts in a web dashboard, plus the tunnel for reaching hosts from anywhere (modelled on mbrowser's server) |
+**One program, `mcd`.** Every computer gets the same program. On a desktop it is the app *and* it hosts that
+computer (you can turn hosting off in the app). On a server without a screen it only hosts, and needs no Qt.
 
-## 1. Install the host agent (Debian server)
+| Part | What |
+|---|---|
+| [`src/mcd_host`](src/mcd_host) | the host side: Python 3 standard library only, HTTPS on port 7420, the `mcd-host` systemd service |
+| [`src/mcd_client`](src/mcd_client) | the app: PySide6 (Qt 6) with a tray icon; draws the host's desktop |
+| [`src/mcd`](src/mcd) | the `mcd` command: `mcd` opens the app, `mcd host …` runs and manages hosting |
+| [`relay/`](relay) | optional Docker relay: users, passwords, 2FA, devices and hosts in a web dashboard, plus the tunnel for reaching hosts from anywhere |
 
-```sh
-git clone https://github.com/flesheatingbug/mcd.git
-cd mcd/host
-sudo ./install.sh            # asks which user it runs as, and whether it may manage services/packages
-sudo mcd-host pair           # prints a one-time code and the certificate fingerprint
-```
+## 1. Install
 
-The agent runs as the user you choose (files and the terminal are that user's), joins the `docker` and
-`systemd-journal` groups, and, if you allow it, gets a sudo rule for `systemctl` and `apt-get` only.
-Other commands: `sudo mcd-host clients`, `sudo mcd-host revoke <id>`, `sudo mcd-host fingerprint`.
-Logs: `journalctl -u mcd-host -f`. Remove: `sudo ./uninstall.sh` (`--purge` also deletes keys and pairings).
-
-## 2. Install the client (CachyOS)
+The same installer on every Linux computer. Re-run it to update (pairings and settings are kept).
 
 ```sh
 git clone https://github.com/flesheatingbug/mcd.git
-cd mcd/client
-./install.sh                 # pacman installs pyside6; the app goes to ~/.local/share/mcd-client
-mcd-client                   # or "Mirror Clone Desktop" in the app menu
+cd mcd
+sudo ./install.sh --headless     # a server with no screen (your Debian server): hosting only
+sudo ./install.sh                # a desktop (CachyOS): the app + hosting
 ```
 
-**Add Host…** → type the server's address (e.g. `192.168.1.20`) → **Connect** → check that the fingerprint matches
-what `mcd-host pair` printed → type the code → **Fingerprint matches, pair**. The host's desktop opens.
+Without `--headless`/`--desktop` it picks desktop when the computer boots to a graphical login. Other options:
+`--user NAME` (the account devices act as by default, normally you), `--port 7420`, `--no-hosting`
+(install with hosting off). Everything goes to `/opt/mcd`, the command is `/usr/local/bin/mcd`.
+
+**Updating from the old separate host/client:** `git pull`, then `sudo ./install.sh --headless` on the server
+(`host/install.sh` still works and does the same) and `sudo ./install.sh` on the laptop. It moves the old
+`/opt/mcd-host` and `~/.local/share/mcd-client` installs over, keeps pairings and your saved hosts, and removes the
+old sudo rule (hosting now runs as root, see *Accounts* below).
+
+### Pair a device
+
+On the computer you want to open:
+
+```sh
+mcd host pair                    # one-time code + certificate fingerprint (admins don't need sudo)
+mcd host pair --as tomas         # this device may only act as tomas (not root)
+```
+
+On the other computer, in the app: **Add Host… → Directly with a pairing code** → address (e.g. `192.168.1.20`) →
+**Connect** → check the fingerprint matches → type the code. The host's desktop opens. On a desktop you can also
+make codes in **Settings → Hosting → Make a pairing code**.
+
+Other commands: `mcd host clients`, `mcd host allow <id> tomas,root`, `mcd host revoke <id>`,
+`mcd host fingerprint`, `mcd hosting on|off|status`. Logs: `journalctl -u mcd-host -f`.
+Remove everything: `sudo ./uninstall.sh` (`--purge` also deletes keys and pairings).
+
+### Hosting on or off
+
+On a desktop, **Settings → Hosting** (or *Host this computer* in the tray menu) turns hosting on and off, shows the
+address and fingerprint, makes pairing codes and lists the devices that can open this computer. Off means the
+`mcd-host` service is stopped and won't start at boot; paired devices are kept. From a terminal: `mcd hosting off`.
+The installer adds a polkit rule so administrators (sudo/wheel) can do this without typing a password.
+
+### Accounts: who you are on the host
+
+Hosting runs as root, and each device **acts as an account** on the host, like logging in as that user: files,
+the terminal, trash, processes and permissions are that account's.
+
+* The account chip at the top right of a drawn desktop shows who you are (red for root). Click it to switch:
+  windows close and reopen as the new account.
+* Each device has a list of accounts it may act as. By default `mcd host pair` allows your user and root;
+  `--as tomas` or `--no-root` limits it, and `mcd host allow <id> …` changes it later.
+* A device allowed root is a *manager*: in **Settings → Paired Devices** it sees every device, changes which
+  accounts they may use (**Accounts…**) and makes pairing codes for chosen accounts. Other devices only see themselves.
+* **Users & Groups** (an app on the drawn desktop) lists the host's login accounts. Administrators can add accounts,
+  set passwords, make administrators (sudo/wheel), allow Docker, lock and delete. Anyone can change their own password.
+* Docker needs root, sudo or the docker group; installing software, starting services and the full journal need an
+  administrator. Other accounts only see and end their own processes.
+
+### Using the app
 
 * **Background / tray:** closing windows keeps it in the system tray (Plasma's tray). Settings has
-  *Start in the tray when I log in* (writes `~/.config/autostart/mcd-client.desktop`).
-* **Resolution:** the desktop size is the client's choice: *Follow window*, *Full screen* or a fixed size like
+  *Start in the tray when I log in*.
+* **Resolution:** the desktop size is the app's choice: *Follow window*, *Full screen* or a fixed size like
   1920 × 1080, per host from the menu at the top right, or as the default in Settings. Scale (100–200 %) applies at start.
 * **Several hosts:** each saved host opens in its own desktop window; the tray menu lists them all.
 * **Sync:** the host snapshot refreshes every 30 s (configurable); open apps refresh themselves. The last state is
@@ -75,7 +116,7 @@ Open `http://<docker-host>:7421` and create the administrator. Put it behind Ngi
 | Dashboard page | What you do there |
 |---|---|
 | Overview | hosts online, devices, users, open connections, recent activity |
-| Hosts | **Add host**: its LAN address plus a code from `sudo mcd-host pair` (and the fingerprint, to be sure). The relay pairs with it once, checks it every minute, shows OS, memory, disks and uptime, **makes pairing codes on the host for you**, and lists and removes the devices paired with that host |
+| Hosts | **Add host**: its LAN address plus a code from `mcd host pair` (and the fingerprint, to be sure). The relay pairs with it once, checks it every minute, shows OS, memory, disks and uptime, **makes pairing codes on the host for you**, and lists and removes the devices paired with that host |
 | Devices & codes | client apps signed in to the relay; remove one to cut it off. **New pairing code** lets a client join without typing a password |
 | Users | add users, set or reset passwords, make admins, switch accounts off, reset someone's 2FA, and tick which hosts each user can open |
 | Activity | sign-ins (and failed ones), devices added, codes made, changes |
@@ -121,7 +162,7 @@ Shortcuts: Ctrl+Alt+A overview, Ctrl+Alt+T terminal, Ctrl+Alt+E files.
 
 ## Security
 
-* Pairing needs a one-time code made **on the host** (`mcd-host pair`, 10 minutes, one use, 5 wrong tries a minute).
+* Pairing needs a one-time code made **on the host** (`mcd host pair`, 10 minutes, one use, 5 wrong tries a minute).
 * The host's self-signed certificate is pinned by its SHA-256 fingerprint at pairing; a changed certificate is refused.
 * Each client gets its own token (stored hashed on the host); remove one with `mcd-host revoke` or Settings → Paired Devices.
 * A paired client can do what the agent's user can do. Keep port 7420 on your LAN (or behind the relay), not open to the internet.

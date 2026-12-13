@@ -130,6 +130,7 @@ THEME_NAMES = {
     'software': ['system-software-install', 'org.gnome.Software', 'plasmadiscover'],
     'editor': ['accessories-text-editor', 'org.gnome.TextEditor', 'kate'],
     'settings': ['preferences-system', 'org.gnome.Settings', 'systemsettings'],
+    'users': ['system-users', 'preferences-system-users', 'user-info', 'system-config-users'],
     'logs': ['utilities-log-viewer', 'org.gnome.Logs', 'text-x-log'],
     'folder': ['folder'], 'home': ['user-home', 'folder-home'], 'trash': ['user-trash'],
     'computer': ['drive-harddisk', 'computer'], 'desktop': ['user-desktop', 'folder-desktop'],
@@ -143,7 +144,7 @@ THEME_NAMES = {
 TILE = {  # fallback painted icons: colour, glyph
     'files': ('#3584e4', '▤'), 'terminal': ('#3d3846', '>_'), 'docker': ('#2496ed', '⚓'),
     'services': ('#8f5bd9', '⚙'), 'monitor': ('#2ec27e', '≈'), 'software': ('#e66100', '⬇'),
-    'editor': ('#f6d32d', '✎'), 'settings': ('#77767b', '⚙'), 'logs': ('#c01c28', '≡'),
+    'editor': ('#f6d32d', '✎'), 'settings': ('#77767b', '⚙'), 'users': ('#1c71d8', '\u263a'), 'logs': ('#c01c28', '≡'),
     'folder': ('#62a0ea', ''), 'file': ('#deddda', ''), 'home': ('#62a0ea', '\u2302'), 'trash': ('#9a9996', '\u2672'),
     'computer': ('#5e5c64', '\u25a3'), 'desktop': ('#62a0ea', '\u25ad'), 'documents': ('#62a0ea', '\u2263'),
     'downloads': ('#62a0ea', '\u2193'), 'music': ('#62a0ea', '\u266a'), 'pictures': ('#62a0ea', '\u25a8'),
