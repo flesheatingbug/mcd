@@ -54,6 +54,15 @@ def pair(ctx, req):
     return {'token': token, 'client_id': cid}
 
 
+@route('POST', '/api/pair/code')
+def pair_code(ctx, req):
+    """A paired client (for example an mcd relay) can make a one-time code so another device can pair."""
+    minutes = max(1, min(60, int(req.json().get('minutes', 10))))
+    code = ctx.store.new_pair_code(minutes)
+    log.info('pairing code made by client %d (%s)', req.client['id'], req.client['name'])
+    return {'code': code, 'minutes': minutes}
+
+
 @route('GET', '/api/info')
 def info(ctx, req):
     return sysinfo.info()

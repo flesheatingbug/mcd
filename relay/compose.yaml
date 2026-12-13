@@ -4,13 +4,17 @@ services:
     image: mcd-relay:latest
     container_name: mcd-relay
     restart: unless-stopped
-    user: "${PUID:-1000}:${PGID:-1000}"
     ports:
       - "${HTTP_PORT:-7421}:7421"
     environment:
       - TZ=${TZ:-Etc/UTC}
-      - RELAY_KEYS=${RELAY_KEYS:-}
-      - TUNNEL_ALLOW=${TUNNEL_ALLOW:-}
+      - PUID=${PUID:-1000}
+      - PGID=${PGID:-1000}
       - TRUST_PROXY=${TRUST_PROXY:-true}
+      - SESSION_DAYS=${SESSION_DAYS:-7}
+      - TUNNEL_ALLOW=${TUNNEL_ALLOW:-}
+      - ADMIN_USER=${ADMIN_USER:-}
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
+      - RELAY_KEYS=${RELAY_KEYS:-}
     volumes:
       - ${CONFIG_PATH:-./config}:/config

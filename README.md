@@ -22,7 +22,7 @@ the host's OS from that data and acts on the host directly.
 |---|---|---|
 | [`host/`](host) | the machine you open (Debian server first; Arch works too) | Python 3 stdlib agent, HTTPS on port 7420, systemd service |
 | [`client/`](client) | the machine you sit at (CachyOS / KDE) | PySide6 (Qt 6) app with tray icon; draws the host's desktop |
-| [`relay/`](relay) | Docker on the host's network | optional tunnel for reaching hosts from anywhere, modelled on mbrowser's home network tunnel |
+| [`relay/`](relay) | Docker on the host's network | optional: users, passwords, 2FA, devices and hosts in a web dashboard, plus the tunnel for reaching hosts from anywhere (modelled on mbrowser's server) |
 
 ## 1. Install the host agent (Debian server)
 
@@ -58,19 +58,47 @@ what `mcd-host pair` printed → type the code → **Fingerprint matches, pair**
 * **Sync:** the host snapshot refreshes every 30 s (configurable); open apps refresh themselves. The last state is
   cached in `~/.cache/mcd`, so a desktop opens instantly and stays browsable while a host is offline.
 
-## 3. Optional: the relay (reach the host from outside)
+## 3. The relay: reach hosts from anywhere, with users, passwords and two-factor
+
+The relay is a Docker container on the same network as your hosts, with a web dashboard in the style of the
+mbrowser server. It holds accounts, devices and hosts, and pipes connections from client apps to hosts.
 
 ```sh
 cd mcd/relay
-cp .env.example .env         # set TUNNEL_ALLOW to your LAN, e.g. 192.168.1.0/24
+cp .env.example .env         # CONFIG_PATH, HTTP_PORT, PUID/PGID, TZ, optional TUNNEL_ALLOW=192.168.1.0/24
 docker compose up -d --build
-cat config/relay.key         # the access key clients need (or set RELAY_KEYS in .env)
 ```
 
-Put it behind Nginx Proxy Manager like the mbrowser server (Websockets support **on**, no Access List). In the
-client's *Add Host* dialog tick **Connect through an mcd relay**, enter the relay URL and key, and give the host's
-LAN address (`192.168.1.20:7420`). The relay only reaches private addresses and only pipes bytes: the client still
-speaks TLS end to end with the host and checks its pinned certificate.
+Open `http://<docker-host>:7421` and create the administrator. Put it behind Nginx Proxy Manager for https
+(**Websockets support on**, no Access List), like the mbrowser server.
+
+| Dashboard page | What you do there |
+|---|---|
+| Overview | hosts online, devices, users, open connections, recent activity |
+| Hosts | **Add host**: its LAN address plus a code from `sudo mcd-host pair` (and the fingerprint, to be sure). The relay pairs with it once, checks it every minute, shows OS, memory, disks and uptime, **makes pairing codes on the host for you**, and lists and removes the devices paired with that host |
+| Devices & codes | client apps signed in to the relay; remove one to cut it off. **New pairing code** lets a client join without typing a password |
+| Users | add users, set or reset passwords, make admins, switch accounts off, reset someone's 2FA, and tick which hosts each user can open |
+| Activity | sign-ins (and failed ones), devices added, codes made, changes |
+| Account & security | change password, **two-factor (TOTP) with QR code and recovery codes**, web sessions, sign out everywhere |
+
+**In the client:** *Add Host… → From a relay (sign in)*, type the relay address and sign in with your user name and
+password (it asks for the authenticator code when 2FA is on), or use a pairing code from *Devices & codes*. Tick the
+hosts you want and **Add selected**: the client gets a one-time code from the relay and pairs with each host
+**end to end** through the tunnel, so the relay never holds the client's key for a host and cannot read the traffic.
+
+Security notes: passwords are salted scrypt hashes; sessions are HttpOnly SameSite=Strict cookies with a CSRF token;
+sign-ins are rate limited; a user only reaches the hosts ticked for them (admins reach all); the relay only connects to
+private addresses (narrow it with `TUNNEL_ALLOW`). Locked out? `docker compose exec mcd-relay python -m app.cli
+reset-password NAME` (also `disable-2fa NAME`, `make-admin NAME`, `list-users`).
+
+Updating a host that was installed before the relay existed: `cd mcd && git pull && cd host && sudo ./install.sh`
+(the relay needs mcd-host 0.2.0 to make pairing codes).
+
+## 4. Client password
+
+*Settings → This computer → Password* sets a password the client asks for when it starts, and optionally after
+5–60 idle minutes (windows hide until you unlock from the tray). The tray menu has **Lock now**. Forgot it?
+Delete `~/.config/mcd` and pair your hosts again.
 
 ## The drawn desktop
 
@@ -100,7 +128,7 @@ Shortcuts: Ctrl+Alt+A overview, Ctrl+Alt+T terminal, Ctrl+Alt+E files.
 
 ## Not done yet
 
-KDE Plasma host look and a Plasma-style shell (next phase), relay accounts/2FA dashboard, Android and Windows
+KDE Plasma host look and a Plasma-style shell (next phase), Android and Windows
 clients, folder uploads, pushed live events (apps poll for now), opening a host app's web UI through the relay.
 
 ## Protocol (v1)

@@ -1,14 +1,16 @@
 """Tray icon, host list and pairing (drawn with the client's own native look)."""
 import os
+import time
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QAction, QIcon
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
                                QListWidget, QListWidgetItem, QMenu, QMessageBox, QPushButton, QSystemTrayIcon,
                                QVBoxLayout, QWidget)
 
-from . import __version__, net, tasks, theme
+from . import __version__, lock, net, tasks, theme
+from .relaydialog import RelayDialog
 from .settings_form import ClientSettingsForm
 
 
@@ -125,7 +127,10 @@ class HostsWindow(QWidget):
         lay.addWidget(self.list, 1)
         row = QHBoxLayout()
         b_add = QPushButton('Add Host…')
-        b_add.clicked.connect(self.add)
+        add_menu = QMenu(b_add)
+        add_menu.addAction('From a relay (sign in)…', self.add_relay)
+        add_menu.addAction('Directly with a pairing code…', self.add)
+        b_add.setMenu(add_menu)
         b_open = QPushButton('Open')
         b_open.clicked.connect(lambda: self._sel(ctl.open_host))
         b_rm = QPushButton('Remove')
@@ -166,6 +171,14 @@ class HostsWindow(QWidget):
             self.ctl.rebuild_tray()
             self.ctl.open_host(d.result_host['id'])
 
+    def add_relay(self):
+        d = RelayDialog(self.ctl.cfg, self)
+        if d.exec() == QDialog.Accepted and d.added:
+            self.refresh()
+            self.ctl.rebuild_tray()
+            if len(d.added) == 1:
+                self.ctl.open_host(d.added[0]['id'])
+
     def remove(self, hid):
         h = self.ctl.cfg.host(hid)
         if h and QMessageBox.question(self, 'Remove host', 'Forget %s on this computer? (To also remove this computer '
@@ -196,6 +209,46 @@ class Controller:
         self.settings_win = None
         self._hinted = False
         self.server = None
+        self.locked = False
+        self.hidden_on_lock = []
+        self.idle = lock.IdleWatch()
+        app.installEventFilter(self.idle)
+        self.idle_timer = QTimer()
+        self.idle_timer.timeout.connect(self._check_idle)
+        self.idle_timer.start(20000)
+
+    # ---------------------------------------------------------------- client password
+    def _check_idle(self):
+        mins = int(self.cfg.settings.get('lock_minutes') or 0)
+        if self.cfg.settings.get('lock') and mins and not self.locked and time.time() - self.idle.last > mins * 60:
+            self.lock_now()
+
+    def lock_now(self):
+        if not self.cfg.settings.get('lock') or self.locked:
+            return
+        self.locked = True
+        self.hidden_on_lock = [w for w in list(self.desks.values()) + [self.win, self.settings_win] if w and w.isVisible()]
+        for w in self.hidden_on_lock:
+            w.hide()
+        if self.tray:
+            self.tray.showMessage('Locked', 'Mirror Clone Desktop locked itself. Click the tray icon to unlock.', app_icon(), 4000)
+        self.rebuild_tray()
+
+    def unlocked(self):
+        """True when the client may be used now (asks for the password if needed)."""
+        lk = self.cfg.settings.get('lock')
+        if not lk or (not self.locked and self._started):
+            return True
+        d = lock.UnlockDialog(lk)
+        if not d.exec():
+            return False
+        self.locked = False
+        self.idle.last = time.time()
+        for w in self.hidden_on_lock:
+            w.show()
+        self.hidden_on_lock = []
+        self.rebuild_tray()
+        return True
 
     # single instance: a second launch just shows the running one
     def claim_instance(self, open_name):
@@ -226,8 +279,17 @@ class Controller:
     def keep_running(self):
         return bool(self.cfg.settings.get('background', True)) and self.tray is not None and QSystemTrayIcon.isSystemTrayAvailable()
 
+    _started = False
+
     def start(self, background=False, open_name=None):
         self.app.setQuitOnLastWindowClosed(False)
+        if self.cfg.settings.get('lock'):
+            if background:
+                self.locked = True  # tray only; asks when you open something
+            elif not self.unlocked():
+                QTimer.singleShot(0, self.app.quit)
+                return
+        self._started = True
         if QSystemTrayIcon.isSystemTrayAvailable():
             self.tray = QSystemTrayIcon(app_icon())
             self.tray.setToolTip('Mirror Clone Desktop')
@@ -257,6 +319,8 @@ class Controller:
         if self.cfg.hosts:
             m.addSeparator()
         m.addAction('Hosts…', self.show_hosts)
+        if self.cfg.settings.get('lock') and not self.locked:
+            m.addAction('Lock now', self.lock_now)
         m.addAction('Settings…', self.show_settings)
         m.addSeparator()
         m.addAction('Quit', self.quit)
@@ -269,12 +333,16 @@ class Controller:
             self.tray.showMessage('Still running', 'Mirror Clone Desktop keeps running in the system tray.', app_icon(), 4000)
 
     def show_hosts(self):
+        if not self.unlocked():
+            return
         self.win.refresh()
         self.win.show()
         self.win.raise_()
         self.win.activateWindow()
 
     def show_settings(self):
+        if not self.unlocked():
+            return
         if not self.settings_win:
             self.settings_win = ClientSettingsForm(self.cfg)
             self.settings_win.setWindowTitle('Mirror Clone Desktop settings')
@@ -286,6 +354,8 @@ class Controller:
     def open_host(self, hid):
         from .desktop import DesktopWindow
         from .session import HostSession
+        if not self.unlocked():
+            return
         if hid in self.desks:
             d = self.desks[hid]
             d.showNormal() if d.isMinimized() else d.show()

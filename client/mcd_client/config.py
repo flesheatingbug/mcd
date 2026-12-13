@@ -15,6 +15,8 @@ DEFAULTS = {
     'sync_seconds': 30,          # how often the host snapshot is refreshed while connected
     'theme': 'auto',             # 'auto' picks the look from the host OS
     'client_name': '',
+    'lock': None,                # {'salt': hex, 'hash': hex}: password needed to open the client
+    'lock_minutes': 0,           # also lock after this many idle minutes (0 = only when it starts)
 }
 
 
@@ -41,11 +43,12 @@ class Config:
         d = _read(self.path, {})
         self.settings = dict(DEFAULTS, **d.get('settings', {}))
         self.hosts = d.get('hosts', [])
+        self.relays = d.get('relays', [])   # [{'url', 'token', 'username'}] relays this client is signed in to
         if not self.settings['client_name']:
             self.settings['client_name'] = os.uname().nodename
 
     def save(self):
-        _write(self.path, {'settings': self.settings, 'hosts': self.hosts})
+        _write(self.path, {'settings': self.settings, 'hosts': self.hosts, 'relays': self.relays})
 
     def host(self, hid):
         return next((h for h in self.hosts if h['id'] == hid), None)

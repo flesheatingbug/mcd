@@ -2,7 +2,9 @@
 import os
 import sys
 
-from PySide6.QtWidgets import QCheckBox, QComboBox, QFormLayout, QLabel, QSpinBox, QWidget
+from PySide6.QtWidgets import QCheckBox, QComboBox, QFormLayout, QHBoxLayout, QLabel, QMessageBox, QPushButton, QSpinBox, QWidget
+
+from . import lock as lockmod
 
 AUTOSTART = os.path.join(os.environ.get('XDG_CONFIG_HOME') or os.path.expanduser('~/.config'), 'autostart', 'mcd-client.desktop')
 
@@ -62,6 +64,48 @@ class ClientSettingsForm(QWidget):
         self.auto.setChecked(autostart_enabled())
         self.auto.toggled.connect(set_autostart)
         f.addRow('Autostart', self.auto)
+        row = QHBoxLayout()
+        self.pw_state = QLabel()
+        self.pw_set = QPushButton()
+        self.pw_set.clicked.connect(self.set_password)
+        self.pw_off = QPushButton('Remove')
+        self.pw_off.clicked.connect(self.remove_password)
+        row.addWidget(self.pw_state)
+        row.addStretch(1)
+        row.addWidget(self.pw_set)
+        row.addWidget(self.pw_off)
+        f.addRow('Password', row)
+        self.idle = QComboBox()
+        for m, label in ((0, 'Only when it starts'), (5, 'After 5 idle minutes'), (15, 'After 15 idle minutes'),
+                         (30, 'After 30 idle minutes'), (60, 'After 1 idle hour')):
+            self.idle.addItem(label, m)
+        self.idle.setCurrentIndex(max(0, self.idle.findData(int(s.get('lock_minutes') or 0))))
+        self.idle.currentIndexChanged.connect(self.save)
+        f.addRow('Ask for it', self.idle)
+        self._pw_ui()
+
+    def _pw_ui(self):
+        on = bool(self.cfg.settings.get('lock'))
+        self.pw_state.setText('On: needed to open the client' if on else 'Off: anyone at this computer can open your hosts')
+        self.pw_set.setText('Change…' if on else 'Set a password…')
+        self.pw_off.setVisible(on)
+        self.idle.setEnabled(on)
+
+    def set_password(self):
+        d = lockmod.SetPasswordDialog(self.cfg.settings.get('lock'), self)
+        if d.exec() and d.result_lock:
+            self.cfg.settings['lock'] = d.result_lock
+            self.cfg.save()
+            self._pw_ui()
+
+    def remove_password(self):
+        d = lockmod.UnlockDialog(self.cfg.settings['lock'], self)
+        d.setWindowTitle('Remove the client password')
+        if d.exec():
+            self.cfg.settings['lock'] = None
+            self.cfg.save()
+            self._pw_ui()
+            QMessageBox.information(self, 'Password removed', 'The client no longer asks for a password.')
 
     def save(self):
         s = self.cfg.settings
@@ -69,4 +113,6 @@ class ClientSettingsForm(QWidget):
         s['scale'] = self.scale.currentData()
         s['sync_seconds'] = self.sync.value()
         s['background'] = self.bg.isChecked()
+        if hasattr(self, 'idle'):
+            s['lock_minutes'] = self.idle.currentData()
         self.cfg.save()

@@ -417,3 +417,48 @@ def pair(address, fingerprint, code, name, relay=None):
     finally:
         h.close()
     return {'address': address, 'fingerprint': fingerprint, 'token': r['token'], 'relay': relay}
+
+
+# ---------------------------------------------------------------- mcd relay accounts
+def _relay_call(url, method, path, body=None, token=None, timeout=20):
+    import urllib.error
+    import urllib.request
+    h = {'Content-Type': 'application/json'}
+    if token:
+        h['Authorization'] = 'Bearer ' + token
+    req = urllib.request.Request(url.rstrip('/') + path, data=json.dumps(body).encode() if body is not None else None,
+                                 method=method, headers=h)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout, context=ssl.create_default_context()) as r:
+            return json.loads(r.read() or b'null')
+    except urllib.error.HTTPError as e:
+        try:
+            j = json.loads(e.read() or b'{}')
+        except ValueError:
+            j = {}
+        err = HostError(e.code, j.get('error') or 'The relay answered HTTP %d' % e.code)
+        err.need_totp = bool(j.get('needTotp'))
+        raise err
+    except (OSError, ValueError) as e:
+        raise HostError(0, 'Cannot reach the relay at %s: %s' % (url, getattr(e, 'reason', None) or e))
+
+
+def relay_login(url, username, password, device, totp='', recovery=''):
+    return _relay_call(url, 'POST', '/api/client/login', {'username': username, 'password': password, 'totp': totp,
+                                                          'recovery': recovery, 'device': device})
+
+
+def relay_pair(url, code, device):
+    return _relay_call(url, 'POST', '/api/client/pair', {'code': code, 'device': device})
+
+
+def relay_me(url, token):
+    return _relay_call(url, 'GET', '/api/client/me', token=token)
+
+
+def relay_add_host(url, token, host, device):
+    """Ask the relay for a one-time code on that host, then pair with the host itself through the tunnel (end to end)."""
+    c = _relay_call(url, 'POST', '/api/client/hosts/%d/paircode' % host['id'], {}, token=token)
+    relay = {'url': url.rstrip('/'), 'key': token}
+    ep = pair(c['address'], c['fingerprint'], c['code'], device, relay)
+    return ep, c
