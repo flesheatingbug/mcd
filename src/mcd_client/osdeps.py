@@ -9,6 +9,8 @@ import sys
 
 WINDOWS = sys.platform == 'win32'
 FROZEN = bool(getattr(sys, 'frozen', False))   # running from the packaged .exe (PyInstaller)
+# hosting this computer needs the POSIX host agent (systemd service, unix socket); not on Windows yet
+CAN_HOST = not WINDOWS
 
 
 def config_dir():
