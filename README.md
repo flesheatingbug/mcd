@@ -125,7 +125,7 @@ Open `http://<docker-host>:7421` and create the administrator. Put it behind Ngi
 | Overview | hosts online, devices, users, open connections, recent activity |
 | Hosts | **Add host**: its LAN address plus a code from `mcd host pair` (and the fingerprint, to be sure). The relay pairs with it once, checks it every minute, shows OS, memory, disks and uptime, **makes pairing codes on the host for you**, and lists and removes the devices paired with that host |
 | Devices & codes | client apps signed in to the relay; remove one to cut it off. **New pairing code** lets a client join without typing a password |
-| Users | add users, set or reset passwords, make admins, switch accounts off, reset someone's 2FA, and tick which hosts each user can open |
+| Users | add users, set or reset passwords, make admins, switch accounts off, reset someone's 2FA, tick which hosts each user can open and **which host accounts** their devices may act as there (e.g. `tomas`, or `tomas,root`; empty = the host's default account, admins = any) |
 | Activity | sign-ins (and failed ones), devices added, codes made, changes |
 | Account & security | change password, **two-factor (TOTP) with QR code and recovery codes**, web sessions, sign out everywhere |
 

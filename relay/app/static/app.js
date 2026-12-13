@@ -243,12 +243,18 @@
       if (admin) {
         try {
           const r = await api('GET', '/hosts/' + x.id + '/clients');
-          clients.replaceChildren(table(['Device', 'Paired', 'Last seen', 'From', ''], r.clients.map((c) => h('tr', null,
+          const accts = (c) => (c.accounts || '*').replace('*', 'any account').split(',').join(', ');
+          const editAcc = async (c) => {
+            const v = prompt('Accounts ' + c.name + ' may act as on ' + x.name + ' (comma separated, * = any, e.g. tomas or tomas,root):', c.accounts || '*');
+            if (!v) return;
+            try { await api('POST', '/hosts/' + x.id + '/clients/accounts', { id: c.id, accounts: v }); route(); } catch (e) { fail(e); } };
+          clients.replaceChildren(table(['Device', 'May act as', 'Paired', 'Last seen', 'From', ''], r.clients.map((c) => h('tr', null,
             h('td', null, c.name, c.id === r.you ? h('span', { class: 'badge accent', style: 'margin-left:6px' }, 'this relay') : null),
+            h('td', { class: 'small' }, accts(c)),
             h('td', { class: 'muted small' }, when(c.created)), h('td', { class: 'muted small' }, ago(c.last_seen)), h('td', { class: 'mono small' }, c.last_addr || '—'),
-            h('td', null, c.id === r.you ? null : h('button', { class: 'btn sm danger', onclick: async () => {
+            h('td', null, c.id === r.you ? null : h('div', { class: 'row' }, h('button', { class: 'btn sm', onclick: () => editAcc(c) }, 'Accounts…'), h('button', { class: 'btn sm danger', onclick: async () => {
               if (!confirm('Remove ' + c.name + ' from ' + x.name + '?')) return;
-              try { await api('POST', '/hosts/' + x.id + '/clients/revoke', { id: c.id }); route(); } catch (e) { fail(e); } } }, 'Remove')))), 'None.'));
+              try { await api('POST', '/hosts/' + x.id + '/clients/revoke', { id: c.id }); route(); } catch (e) { fail(e); } } }, 'Remove'))))), 'None.'));
         } catch (e) { clients.replaceChildren(h('div', { class: 'bad' }, e.message)); }
       }
       return;
@@ -301,12 +307,21 @@
     const pw = h('input', { type: 'password', autocomplete: 'new-password', placeholder: u ? 'leave empty to keep' : 'at least 8 characters' });
     const admin = h('input', { type: 'checkbox', checked: u ? !!u.is_admin : false });
     const off = h('input', { type: 'checkbox', checked: u ? !!u.disabled : false });
-    const boxes = hosts.map((x) => { const c = h('input', { type: 'checkbox', value: x.id, checked: u ? u.hosts.includes(x.id) : false }); return [x, c]; });
+    const boxes = hosts.map((x) => {
+      const c = h('input', { type: 'checkbox', value: x.id, checked: u ? u.hosts.includes(x.id) : false });
+      const a = h('input', { type: 'text', class: 'small', style: 'width:150px;margin-left:auto', placeholder: 'default account',
+        title: 'Accounts on this host the user\'s devices may act as, e.g. tomas or tomas,root. Empty = the host\'s default account. Takes effect for devices paired from now on.',
+        value: u && u.host_accounts ? (u.host_accounts[String(x.id)] || '') : '' });
+      return [x, c, a]; });
     const body = h('div', null, field('User name', name), field(u ? 'New password' : 'Password', pw),
       h('label', { class: 'row', style: 'margin-bottom:8px' }, admin, 'Administrator (sees and manages everything, reaches every host)'),
       u ? h('label', { class: 'row', style: 'margin-bottom:12px' }, off, 'Switched off (cannot sign in or connect)') : null,
-      h('h3', null, 'Hosts this user can open'), hosts.length ? h('div', { class: 'checks' }, boxes.map(([x, c]) => h('label', null, c, x.name))) : h('div', { class: 'muted small' }, 'No hosts yet.'));
-    return { body, values: () => ({ username: name.value, password: pw.value, isAdmin: admin.checked, disabled: off.checked, hosts: boxes.filter(([, c]) => c.checked).map(([x]) => x.id) }) };
+      h('h3', null, 'Hosts this user can open, and as which accounts'),
+      hosts.length ? h('div', { class: 'checks' }, boxes.map(([x, c, a]) => h('label', { class: 'row' }, c, x.name, a))) : h('div', { class: 'muted small' }, 'No hosts yet.'),
+      h('div', { class: 'muted small' }, 'Accounts: e.g. tomas, or tomas,root. Empty means the host\'s default account. Administrators may use any account.'));
+    return { body, values: () => ({ username: name.value, password: pw.value, isAdmin: admin.checked, disabled: off.checked,
+      hosts: boxes.filter(([, c]) => c.checked).map(([x]) => x.id),
+      hostAccounts: Object.fromEntries(boxes.map(([x, , a]) => [String(x.id), a.value.replace(/\s+/g, '')])) }) };
   }
   async function viewUsers() {
     const { users, hosts } = await api('GET', '/users');
@@ -320,7 +335,8 @@
         h('td', null, h('b', null, u.username), u.disabled ? h('span', { class: 'badge warn', style: 'margin-left:6px' }, 'off') : null),
         h('td', null, u.is_admin ? h('span', { class: 'badge accent' }, 'admin') : 'user'),
         h('td', null, u.totp ? h('span', { class: 'badge ok' }, 'on') : h('span', { class: 'muted' }, 'off')),
-        h('td', { class: 'small' }, u.is_admin ? 'all' : (u.hosts.map((id) => (hosts.find((x) => x.id === id) || {}).name).filter(Boolean).join(', ') || '—')),
+        h('td', { class: 'small' }, u.is_admin ? 'all, any account' : (u.hosts.map((id) => { const n = (hosts.find((x) => x.id === id) || {}).name; const a = (u.host_accounts || {})[String(id)];
+          return n ? n + (a ? ' (as ' + a.split(',').join(', ') + ')' : '') : null; }).filter(Boolean).join(', ') || '—')),
         h('td', null, u.devices), h('td', { class: 'muted small' }, ago(u.last_login)),
         h('td', null, h('div', { class: 'row' }, h('button', { class: 'btn sm', onclick: () => edit(u) }, 'Edit'),
           u.totp ? h('button', { class: 'btn sm', onclick: async () => { if (!confirm('Turn off two-factor for ' + u.username + '? Do this only if they lost their phone and recovery codes.')) return;
