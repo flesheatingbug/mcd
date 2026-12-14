@@ -83,6 +83,12 @@ class RelayDialog(QDialog):
         if cfg.relays:
             self.known.setCurrentIndex(1)
 
+    def use_known(self, relay):
+        """Start on the host list of a relay this app has just joined (from a pasted mcd://pair link)."""
+        self.relay = relay
+        self.next.setEnabled(False)
+        self.load_hosts()
+
     def _known_changed(self):
         r = self.known.currentData()
         for w in (self.url, self.by_pw, self.by_code, self.by_qr, self.user, self.pw, self.code):

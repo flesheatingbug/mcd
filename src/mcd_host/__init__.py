@@ -4,5 +4,5 @@ Describes this machine (OS, files, Docker, services, processes, packages, a term
 small HTTPS JSON API. Nothing here captures or streams the screen: clients draw their own desktop
 from this data and act on the host through the same API.
 """
-__version__ = '0.3.0'
+__version__ = '0.4.0'
 PROTOCOL = 1

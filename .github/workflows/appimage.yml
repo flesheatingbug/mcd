@@ -1,0 +1,36 @@
+name: Linux AppImage
+
+on:
+  push:
+    branches: [main]
+    paths: ['src/**', 'appimage/**', 'install.sh', '.github/workflows/appimage.yml']
+  pull_request:
+    paths: ['src/**', 'appimage/**', 'install.sh', '.github/workflows/appimage.yml']
+  workflow_dispatch:
+
+# Release builds are made by release.yml (same build script); this one checks every change.
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Libraries Qt needs to start (for the smoke test)
+        run: sudo apt-get install -y -q libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 >/dev/null
+      - name: Build the AppImage
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sh appimage/build.sh
+      - name: Smoke test the AppImage itself
+        run: |
+          F=dist/$(cat dist/appimage-name.txt)
+          MCD_SMOKE_TEST=$PWD/smoke.txt QT_QPA_PLATFORM=offscreen APPIMAGE_EXTRACT_AND_RUN=1 "$F"
+          cat smoke.txt
+          grep -q '^ok .*appimage=True, self-update=True' smoke.txt
+          APPIMAGE_EXTRACT_AND_RUN=1 "$F" --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MirrorCloneDesktop-AppImage
+          path: dist/*.AppImage

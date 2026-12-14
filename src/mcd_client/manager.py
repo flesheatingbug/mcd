@@ -130,6 +130,7 @@ class HostsWindow(QWidget):
         add_menu = QMenu(b_add)
         add_menu.addAction('From a relay (sign in)…', self.add_relay)
         add_menu.addAction('Directly with a pairing code…', self.add)
+        add_menu.addAction('Paste an mcd:// link (from a QR code)…', self.add_link)
         b_add.setMenu(add_menu)
         b_open = QPushButton('Open')
         b_open.clicked.connect(lambda: self._sel(ctl.open_host))
@@ -171,8 +172,22 @@ class HostsWindow(QWidget):
             self.ctl.rebuild_tray()
             self.ctl.open_host(d.result_host['id'])
 
-    def add_relay(self):
+    def add_link(self):
+        from .linkdialog import LinkDialog
+        d = LinkDialog(self.ctl.cfg, self)
+        if d.exec() != QDialog.Accepted:
+            return
+        if d.added:
+            self.refresh()
+            self.ctl.rebuild_tray()
+            self.ctl.open_host(d.added[0]['id'])
+        elif d.joined:   # signed in to a relay: pick its hosts, as after signing in
+            self.add_relay(d.joined)
+
+    def add_relay(self, relay=None):
         d = RelayDialog(self.ctl.cfg, self)
+        if relay:
+            d.use_known(relay)
         if d.exec() == QDialog.Accepted and d.added:
             self.refresh()
             self.ctl.rebuild_tray()
@@ -311,6 +326,24 @@ class Controller:
                 return
         if not background or not self.tray:
             self.show_hosts()
+        QTimer.singleShot(1500, self._offer_app_menu)
+
+    def _offer_app_menu(self):
+        """First start of the AppImage: offer to install it (~/Applications plus an app menu entry)."""
+        from . import appimage
+        if not appimage.active() or appimage.integrated() or self.cfg.settings.get('appimage_asked') == appimage.APPIMAGE:
+            return
+        self.cfg.settings['appimage_asked'] = appimage.APPIMAGE
+        self.cfg.save()
+        r = QMessageBox.question(self.win, 'Install Mirror Clone Desktop',
+                                 'Add Mirror Clone Desktop to your app menu?\n\nThe app is copied to ~/Applications, where it '
+                                 'updates itself from GitHub. You can do this later in Settings → This app.',
+                                 QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
+        if r == QMessageBox.Yes:
+            try:
+                appimage.integrate()
+            except OSError as e:
+                QMessageBox.warning(self.win, 'App menu', str(e))
 
     def rebuild_tray(self):
         if not self.tray:

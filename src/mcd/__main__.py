@@ -15,6 +15,10 @@ USAGE = """usage: mcd [--background] [--open HOST]     open the app (the termina
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
+    import os
+    if os.environ.get('MCD_SMOKE_TEST'):
+        from mcd_client import smoke
+        return smoke.run(os.environ['MCD_SMOKE_TEST'])
     if argv[:1] in (['host'], ['serve']):
         from mcd_host.__main__ import main as host_main
         return host_main(argv[1:] if argv[0] == 'host' else argv)

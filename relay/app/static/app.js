@@ -185,9 +185,9 @@
         'This relay runs ' + state.version + '. ', h('a', { href: '#', onclick: (e) => { e.preventDefault(); updateHelp(); } }, 'How to update')) : null,
       o.hosts.length === 0 || o.devices === 0 ? h('div', { class: 'card' }, h('h2', null, 'Get started'),
         h('p', null, '1. ', h('b', null, 'Connect a device: '), 'press ', h('b', null, 'Connect a device'), ' and scan the QR code with the Android app, ',
-          'or paste the link into the desktop app (Add Host → Paste an mcd:// link) or the terminal menu (', h('span', { class: 'mono' }, 'mcd'), ' on a headless server).'),
-        state.user.isAdmin ? h('p', null, '2. ', h('b', null, 'Add a host: '), 'on the server run ', h('span', { class: 'mono' }, 'mcd host pair'),
-          ' (or open the ', h('span', { class: 'mono' }, 'mcd'), ' menu) and enter its address and code on the ', h('a', { href: '#/hosts' }, 'Hosts'), ' page.') : null) : null,
+          'or paste the link into the desktop app (Add Host → Paste an mcd:// link).'),
+        state.user.isAdmin ? h('p', null, '2. ', h('b', null, 'Add a host: '), 'on the server run ', h('span', { class: 'mono' }, 'mcd'),
+          ' and choose "Add this computer to a relay", or run ', h('span', { class: 'mono' }, 'mcd host pair'), ' and enter its address and code on the ', h('a', { href: '#/hosts' }, 'Hosts'), ' page.') : null) : null,
       h('div', { class: 'card' }, h('div', { class: 'stats' }, tile(online + ' / ' + o.hosts.length, 'hosts online'), tile(o.devices, 'devices'),
         o.users != null ? tile(o.users, 'users') : null, tile(o.tunnels.length, 'open connections'))),
       !state.user.totpEnabled ? h('div', { class: 'card', style: 'border-color:var(--warn)' }, h('b', null, 'Two-factor authentication is off. '),
@@ -214,7 +214,7 @@
       const c = await api('POST', '/paircodes', { minutes: 15, note: 'Connect a device' });
       modal('Connect a device', h('div', null,
         h('p', { class: 'muted' }, 'Signs a phone or computer in to this relay as ' + c.username + '. Works once, for 15 minutes.'),
-        qrBlock(c, 'Android: tap Scan QR code. Desktop app: Add Host → Paste an mcd:// link. Headless server: run mcd and pick "Join a relay".'),
+        qrBlock(c, 'Android: tap Scan QR code. Desktop app: Add Host → Paste an mcd:// link.'),
         h('p', { class: 'muted small' }, 'No camera? Relay address ', h('span', { class: 'mono' }, c.url), ', pairing code ', h('b', { class: 'mono' }, c.code), '.')));
     } catch (e) { fail(e); }
   }
@@ -242,7 +242,7 @@
     try {
       const c = await api('POST', '/hosts/' + x.id + '/paircode', {});
       modal('Pair a device with ' + x.name, h('div', null,
-        qrBlock(c, 'Scan with the Android app (Scan QR code), or copy the link into the desktop app (Add Host → Paste an mcd:// link) or the mcd terminal menu.'),
+        qrBlock(c, 'Scan with the Android app (Scan QR code), or copy the link into the desktop app (Add Host → Paste an mcd:// link).'),
         h('div', { class: 'bigcode' }, c.code.slice(0, 3) + ' ' + c.code.slice(3)),
         h('p', { class: 'muted' }, 'Valid ' + c.minutes + ' minutes, for one device. To type it instead: Add Host → Connect through an mcd relay, address ', h('span', { class: 'mono' }, c.address), '. Check the fingerprint:'),
         h('div', { class: 'mono small', style: 'word-break:break-all' }, c.fingerprint),

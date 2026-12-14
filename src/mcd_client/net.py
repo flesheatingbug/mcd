@@ -489,6 +489,17 @@ def relay_link_poll(url, rid, secret):
     return _relay_call(url, 'POST', '/api/client/link/poll', {'id': rid, 'secret': secret})
 
 
+def relay_link_view(url, token, rid, check):
+    """What a device waiting to join (an mcd://link) says about itself."""
+    from urllib.parse import quote
+    return _relay_call(url, 'GET', '/api/client/link/%s?k=%s' % (quote(rid), quote(check)), token=token)
+
+
+def relay_link_answer(url, token, rid, check, approve):
+    from urllib.parse import quote
+    return _relay_call(url, 'POST', '/api/client/link/%s/approve' % quote(rid), {'k': check, 'approve': bool(approve)}, token=token)
+
+
 def relay_me(url, token):
     return _relay_call(url, 'GET', '/api/client/me', token=token)
 

@@ -141,16 +141,19 @@ def devices(st):
                 print('Done.' if control.call('allow', id=cid, accounts=acc)['ok'] else 'No device with that id.')
 
 
-def norm_relay(url):
-    url = url.strip().rstrip('/')
-    if '://' not in url:
-        # same rule as the apps: plain http for the relay's own port or a LAN address, https otherwise
-        hostport = url.split('/')[0]
-        host, _, port = hostport.rpartition(':') if ':' in hostport else (hostport, '', '')
-        lan = host.startswith(('10.', '192.168.', '127.')) or host.endswith(('.lan', '.local', '.home')) or \
-            any(host.startswith('172.%d.' % i) for i in range(16, 32)) or '.' not in host
-        url = ('http://' if port == '7421' or lan else 'https://') + url
-    return url
+def norm_relay(text):
+    """Same rule as the apps: keep a scheme; without one, plain http for a LAN address or port 7421, else https."""
+    import ipaddress
+    u = text.strip().rstrip('/')
+    if '://' in u:
+        return u
+    host = u.split('/', 1)[0]
+    name, _, port = host.rpartition(':') if host.count(':') == 1 else (host, '', '')
+    try:
+        private = ipaddress.ip_address(name.strip('[]')).is_private
+    except ValueError:
+        private = name.endswith('.local') or name.endswith('.lan') or '.' not in name
+    return ('http://' if private or port == '7421' else 'https://') + u
 
 
 class Relay:

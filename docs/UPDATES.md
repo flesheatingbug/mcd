@@ -77,12 +77,30 @@ Linux updates are installed by root:
 * **Release files.** The `windows` job in `release.yml` uploads `MirrorCloneDesktop-<version>-Setup.exe` (the
   manifest's `file`) and a portable zip (`portable` in the manifest).
 
+## Linux AppImage (done)
+
+* **What.** `MirrorCloneDesktop-<version>-x86_64.AppImage`: the desktop app with its own Python 3.12, PySide6 and
+  pyte, built by `appimage/build.sh` (CI: `.github/workflows/appimage.yml`; release: the `appimage` job). Every
+  release also has `MirrorCloneDesktop-x86_64.AppImage`, so
+  `https://github.com/flesheatingbug/mcd/releases/latest/download/MirrorCloneDesktop-x86_64.AppImage` is always the
+  newest. The manifest key is `appimage`.
+* **Installing.** On first start the app offers *Add to app menu*: it copies itself to
+  `~/Applications/MirrorCloneDesktop.AppImage` and writes `~/.local/share/applications/mcd-client.desktop` and the
+  icon (also in *Settings → This app → App menu*). Hosting is a system service, so the Hosting panel has
+  **Install hosting…**: it copies the installer out of the AppImage and runs `pkexec sh install.sh --headless
+  --auto-update yes --user <you>`. That part then updates itself as root like any Linux install.
+* **Updating** (same code and settings as Windows, `src/mcd_client/winupdate.py`): the new AppImage is downloaded
+  next to the running one as `.<name>.new`, its SHA-256 checked, then on *Restart and update* it replaces the old
+  file and the app starts again in the tray. The folder must be writable (it is in `~/Applications`).
+
 ## Making a release
 
 1. Raise `__version__` in `src/mcd_host/__init__.py`. The client and the launcher use the same version.
-2. Commit, then `git tag v0.3.1 && git push origin v0.3.1`.
-3. `.github/workflows/release.yml` builds each platform, writes `latest.json` with
-   `.github/scripts/manifest.py`, and publishes the GitHub release, marked as latest.
+2. Merge it to main. `.github/workflows/release.yml` sees a version with no tag yet, builds each platform, writes
+   `latest.json` with `.github/scripts/manifest.py`, and publishes the GitHub release `v<version>`, marked as latest.
+   (Pushing a tag `v0.4.1` by hand, or running the workflow with a tag, still works.)
+3. The relay image is separate: `.github/workflows/relay-docker.yml` publishes `ghcr.io/flesheatingbug/mcd-relay`
+   as `latest` and as its own version (`relay/app/__init__.py`) whenever `relay/` changes on main.
 
 ## Adding a platform to the release (Windows, Android)
 

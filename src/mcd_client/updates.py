@@ -18,7 +18,8 @@ MCD = os.environ.get('MCD_CLIENT_EXEC') or shutil.which('mcd') or '/usr/local/bi
 
 
 def supported():
-    return update is not None and sys.platform.startswith('linux')
+    """Installs made with install.sh (root updates /opt/mcd). The AppImage updates itself (winupdate.py)."""
+    return update is not None and sys.platform.startswith('linux') and not os.environ.get('MCD_APPDIR')
 
 
 def _root(*args):

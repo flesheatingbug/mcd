@@ -6,3 +6,5 @@ relay/.env
 build/
 dist/
 windows/version_info.txt
+build/
+dist/
