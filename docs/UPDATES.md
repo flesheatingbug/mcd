@@ -63,6 +63,20 @@ Linux updates are installed by root:
   when hosting is off. Once a newer version is on disk, the tray offers *Restart to finish updating*.
 * **Testing.** `MCD_UPDATE_URL=http://…/latest.json` points the updater at a test manifest.
 
+## Windows (done)
+
+* **Where.** `src/mcd_client/winupdate.py`, only in the installed app (the packaged exe). Set `MCD_UPDATE_URL` to
+  try it from a source checkout on Windows.
+* **Automatic installs** (on by default, *Settings → This app → Updates*, stored as `auto_update` in the app's
+  config): the newer installer is downloaded to `%TEMP%\MirrorCloneDesktop-update` and its SHA-256 checked in the
+  background, then a tray notification and the tray item *Update to X…* ask before restarting. With it off, the
+  same row and tray item offer **Install X**.
+* **Installing.** The app starts the installer with `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART` and quits. The
+  installer upgrades in place (same install mode as before) and starts the app again with `--background`.
+  A silent install given `/nolaunch=1` does not start the app (CI uses this).
+* **Release files.** The `windows` job in `release.yml` uploads `MirrorCloneDesktop-<version>-Setup.exe` (the
+  manifest's `file`) and a portable zip (`portable` in the manifest).
+
 ## Making a release
 
 1. Raise `__version__` in `src/mcd_host/__init__.py`. The client and the launcher use the same version.

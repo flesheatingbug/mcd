@@ -92,11 +92,51 @@ jobs:
           path: out/
           if-no-files-found: ignore
 
+  windows:
+    needs: version
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.tag }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+      - name: Build the app and installer
+        shell: pwsh
+        env:
+          MCD_VERSION: ${{ needs.version.outputs.version }}
+        run: .\windows\build.ps1
+      - name: Smoke test
+        shell: pwsh
+        run: |
+          $env:MCD_SMOKE_TEST = "$PWD\smoke.txt"
+          $p = Start-Process -FilePath dist\MirrorCloneDesktop\MirrorCloneDesktop.exe -PassThru -Wait
+          Get-Content smoke.txt
+          if ($p.ExitCode -ne 0) { throw "smoke test failed" }
+      - name: Collect release files
+        shell: pwsh
+        run: |
+          $v = "${{ needs.version.outputs.version }}"
+          New-Item -ItemType Directory out | Out-Null
+          Copy-Item "dist\MirrorCloneDesktop-$v-Setup.exe", "dist\MirrorCloneDesktop-$v-portable.zip" out\
+          @{platform = 'windows'; file = "MirrorCloneDesktop-$v-Setup.exe"; portable = "MirrorCloneDesktop-$v-portable.zip"} |
+            ConvertTo-Json -Compress | Set-Content -Encoding ascii out\platform.json
+          Get-Content out\platform.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: out/
+
   # Other platforms add a job here that uploads release-<platform> (see docs/UPDATES.md)
   # and add it to publish.needs.
 
   publish:
-    needs: [version, linux, android]
+    needs: [version, linux, android, windows]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

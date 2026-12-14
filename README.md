@@ -49,6 +49,22 @@ Without `--headless`/`--desktop` it picks desktop when the computer boots to a g
 `/opt/mcd-host` and `~/.local/share/mcd-client` installs over, keeps pairings and your saved hosts, and removes the
 old sudo rule (hosting now runs as root, see *Accounts* below).
 
+### Windows 10 / 11
+
+Download `MirrorCloneDesktop-<version>-Setup.exe` from the [latest release](https://github.com/flesheatingbug/mcd/releases/latest)
+and run it. It installs for your account only (no admin needed; you can pick *all users*), with a Start menu entry,
+an optional desktop icon and an optional *Start in the tray when I sign in*. A portable zip is there too.
+
+* It is the same app as on Linux and draws the host's desktop the same way. Closing windows keeps it in the
+  **system tray** (Windows 11 has no Quick Settings tiles for other apps; click the up arrow by the clock and drag the
+  icon onto the taskbar to keep it visible).
+* Settings, saved hosts and pairings live in `%APPDATA%\Mirror Clone Desktop`, the offline cache in `%LOCALAPPDATA%`.
+  *Settings → This app → Autostart* uses the usual *Run at sign-in* entry (Task Manager → Startup apps shows it).
+* **Updates** install themselves from GitHub releases; the app asks before restarting (see [docs/UPDATES.md](docs/UPDATES.md)).
+* Hosting a Windows computer is not there yet, so the *Hosting* tab and tray item are hidden on Windows.
+* Build it yourself: `powershell -ExecutionPolicy Bypass -File windows\build.ps1` (Python 3.11+, and Inno Setup 6
+  for the installer). CI builds and tests it on every change (`.github/workflows/windows.yml`).
+
 ### Pair a device
 
 On the computer you want to open:
@@ -206,8 +222,7 @@ that device into the relay. It has a Quick Settings tile for background sync. Se
 
 ## Not done yet
 
-KDE Plasma host look and a Plasma-style shell (next phase), Windows
-clients, folder uploads, pushed live events (apps poll for now), opening a host app's web UI through the relay.
+KDE Plasma host look and a Plasma-style shell (next phase), hosting a Windows computer, folder uploads, pushed live events (apps poll for now), opening a host app's web UI through the relay.
 
 ## Protocol (v1)
 

@@ -1,0 +1,53 @@
+name: Windows app
+
+on:
+  push:
+    branches: [main]
+    paths: ['src/**', 'client/**', 'windows/**', '.github/workflows/windows.yml']
+  pull_request:
+    paths: ['src/**', 'client/**', 'windows/**', '.github/workflows/windows.yml']
+  workflow_dispatch:
+
+# Release builds are made by release.yml (same build script); this one checks every change.
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+      - name: Build app and installer
+        shell: pwsh
+        run: .\windows\build.ps1
+      - name: Smoke test the packaged exe
+        shell: pwsh
+        run: |
+          $env:MCD_SMOKE_TEST = "$PWD\smoke.txt"
+          $p = Start-Process -FilePath dist\MirrorCloneDesktop\MirrorCloneDesktop.exe -PassThru -Wait
+          Get-Content smoke.txt
+          if ($p.ExitCode -ne 0) { throw "smoke test failed ($($p.ExitCode))" }
+      - name: Silent install and uninstall
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dist\*-Setup.exe | Select-Object -First 1
+          Start-Process $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/CURRENTUSER','/TASKS=""','/nolaunch=1' -Wait
+          $exe = "$env:LOCALAPPDATA\Programs\Mirror Clone Desktop\MirrorCloneDesktop.exe"
+          if (-not (Test-Path $exe)) { throw "not installed at $exe" }
+          $env:MCD_SMOKE_TEST = "$PWD\smoke2.txt"
+          $p = Start-Process -FilePath $exe -PassThru -Wait; Get-Content smoke2.txt
+          if ($p.ExitCode -ne 0) { throw "installed app failed its smoke test" }
+          Start-Process "$env:LOCALAPPDATA\Programs\Mirror Clone Desktop\unins000.exe" -ArgumentList '/VERYSILENT' -Wait
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MirrorCloneDesktop-windows
+          path: |
+            dist/*-Setup.exe
+            dist/*-portable.zip

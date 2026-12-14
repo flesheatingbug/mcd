@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QFormLayout
                                QListWidget, QListWidgetItem, QMenu, QMessageBox, QPushButton, QSystemTrayIcon,
                                QVBoxLayout, QWidget)
 
-from . import __version__, lock, net, tasks, theme
+from . import __version__, lock, net, osdeps, tasks, theme
 from .relaydialog import RelayDialog
 from .settings_form import ClientSettingsForm
 
@@ -252,7 +252,7 @@ class Controller:
 
     # single instance: a second launch just shows the running one
     def claim_instance(self, open_name):
-        name = 'mcd-client-%d' % os.getuid()
+        name = 'mcd-client-%s' % osdeps.user_key()
         s = QLocalSocket()
         s.connectToServer(name)
         if s.waitForConnected(300):
@@ -285,6 +285,11 @@ class Controller:
         self.app.setQuitOnLastWindowClosed(False)
         self._upd_timer = QTimer(self.app, interval=10 * 60 * 1000, timeout=self._check_updated)
         self._upd_timer.start()
+        from . import winupdate
+        if winupdate.supported() and not winupdate.instance:
+            winupdate.instance = winupdate.Updater(self.cfg, self.quit, self.app)
+            winupdate.instance.changed.connect(self._win_update_changed)
+            winupdate.instance.start()
         if self.cfg.settings.get('lock'):
             if background:
                 self.locked = True  # tray only; asks when you open something
@@ -321,23 +326,30 @@ class Controller:
         if self.cfg.hosts:
             m.addSeparator()
         m.addAction('Hosts…', self.show_hosts)
-        self._host_act = m.addAction('Host this computer')
-        self._host_act.setCheckable(True)
-        self._host_act.setEnabled(False)
-        self._host_act.triggered.connect(self._tray_hosting)
-        self._update_host_act()
+        if osdeps.CAN_HOST:
+            self._host_act = m.addAction('Host this computer')
+            self._host_act.setCheckable(True)
+            self._host_act.setEnabled(False)
+            self._host_act.triggered.connect(self._tray_hosting)
+            self._update_host_act()
         if self.cfg.settings.get('lock') and not self.locked:
             m.addAction('Lock now', self.lock_now)
         m.addAction('Settings…', self.show_settings)
         from . import updates
         if updates.restart_needed():
             m.addAction('Restart to finish updating', lambda: (updates.restart_app(), self.quit()))
+        from . import winupdate
+        wu = winupdate.instance
+        if wu and wu.state in ('available', 'ready') and wu.info:
+            m.addAction('Update to %s…' % wu.info['version'], lambda: winupdate.ask_restart(wu, self.quit))
         m.addSeparator()
         m.addAction('Quit', self.quit)
         self._tray_menu = m
         self.tray.setContextMenu(m)
 
     def _update_host_act(self):
+        if not osdeps.CAN_HOST:
+            return
         from .hosting import hosting_state
         act = self._host_act
 
@@ -376,12 +388,13 @@ class Controller:
             return
         if not self.settings_win:
             from PySide6.QtWidgets import QTabWidget
-            from .hosting import HostingPanel
             self.settings_win = QTabWidget()
             self.settings_win.addTab(ClientSettingsForm(self.cfg), 'This app')
-            hp = HostingPanel()
-            hp.changed.connect(lambda _on: self.tray and self._update_host_act())
-            self.settings_win.addTab(hp, 'Hosting')
+            if osdeps.CAN_HOST:
+                from .hosting import HostingPanel
+                hp = HostingPanel()
+                hp.changed.connect(lambda _on: self.tray and self._update_host_act())
+                self.settings_win.addTab(hp, 'Hosting')
             self.settings_win.setWindowTitle('Mirror Clone Desktop settings')
             self.settings_win.setWindowIcon(app_icon())
             self.settings_win.resize(620, 460)
@@ -425,6 +438,25 @@ class Controller:
                 self.show_hosts()
         elif not self.desks:
             self.hint_tray()
+
+    def _win_update_changed(self):
+        from . import winupdate
+        wu = winupdate.instance
+        if wu.state not in ('available', 'ready'):
+            return
+        self.rebuild_tray()
+        key = (wu.state, wu.info['version'])
+        if self.tray and getattr(self, '_told_win_update', None) != key and (wu.state == 'ready' or not wu.auto):
+            self._told_win_update = key
+            self.tray.showMessage('Update available',
+                                  'Mirror Clone Desktop %s is %s. Click here, or use the tray menu, to restart and update.'
+                                  % (wu.info['version'], 'ready to install' if wu.state == 'ready' else 'available'),
+                                  app_icon(), 10000)
+            try:
+                self.tray.messageClicked.disconnect()
+            except (RuntimeError, TypeError):
+                pass
+            self.tray.messageClicked.connect(lambda: winupdate.ask_restart(wu, self.quit))
 
     def _check_updated(self):
         from . import updates

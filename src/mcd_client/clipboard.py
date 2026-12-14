@@ -18,6 +18,7 @@ from PySide6.QtCore import QMimeData, QUrl
 from PySide6.QtGui import QGuiApplication
 
 from . import tasks
+from . import osdeps
 from .config import CACHE_DIR
 
 MIME = 'application/x-mcd-files'
@@ -63,7 +64,7 @@ def copy_host_files(session, mode, entries, notify):
         budget = [LIMIT]
         out = []
         for e in entries:
-            local = os.path.join(dest, e['name'])
+            local = os.path.join(dest, osdeps.safe_filename(e['name']))
             _fetch(session.api, e['path'], e['type'] in ('dir', 'dirlink'), local, budget)
             out.append(local)
         return out
@@ -98,7 +99,7 @@ def _fetch(api, path, is_dir, local, budget):
         os.makedirs(local, exist_ok=True)
         for e in api.get('/api/fs/list', path=path)['entries']:
             if e['type'] in ('file', 'dir'):
-                _fetch(api, e['path'], e['type'] == 'dir', os.path.join(local, e['name']), budget)
+                _fetch(api, e['path'], e['type'] == 'dir', os.path.join(local, osdeps.safe_filename(e['name'])), budget)
         return
     st = api.get('/api/fs/stat', path=path)
     budget[0] -= st.get('size', 0)
@@ -123,7 +124,7 @@ def has_paste():
 
 def upload_tree(api, local, remote_dir, progress=None):
     """Upload a local file or folder into remote_dir (on the host). Returns the host path."""
-    name = os.path.basename(local.rstrip('/'))
+    name = os.path.basename(local.rstrip('/\\'))
     dst = posixpath.join(remote_dir, name)
     if os.path.isdir(local):
         try:
