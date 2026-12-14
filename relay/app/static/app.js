@@ -10,9 +10,10 @@
     account: I('<rect x="5" y="11" width="14" height="9.5" rx="2.2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'),
     out: I('<path d="M9 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h3M16 8l4 4-4 4M20 12H9"/>'),
     plus: I('<path d="M12 5v14M5 12h14"/>'),
+    qr: I('<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3"/>'),
   };
   const app = document.getElementById('app');
-  const state = { csrf: '', user: null, baseUrl: location.origin, setupNeeded: false, version: '' };
+  const state = { csrf: '', user: null, baseUrl: location.origin, setupNeeded: false, version: '', latest: null };
 
   function h(tag, attrs, ...kids) {
     const el = document.createElement(tag);
@@ -105,10 +106,13 @@
         h('div', { class: 'brand' }, h('img', { src: '/logo.svg', alt: '' }), 'mcd relay'),
         h('nav', { class: 'nav' }, link('overview', 'Overview', 'home'), link('hosts', 'Hosts', 'hosts'), link('devices', 'Devices & codes', 'devices'),
           admin ? link('users', 'Users', 'users') : null, admin ? link('activity', 'Activity', 'log') : null, link('account', 'Account & security', 'account')),
+        h('button', { class: 'btn primary', style: 'margin:14px 6px 0;justify-content:center', onclick: () => connectDevice() }, h('span', { html: ICONS.qr }), 'Connect a device'),
         h('div', { class: 'spacer' }),
         h('div', { class: 'me' }, h('b', null, state.user.username), ' ', admin ? h('span', { class: 'badge accent' }, 'admin') : null,
           h('div', { class: 'muted small' }, state.user.totpEnabled ? 'Two-factor is on' : 'Two-factor is off'),
-          h('button', { class: 'btn sm', style: 'margin-top:8px', onclick: signOut }, h('span', { html: ICONS.out }), 'Sign out'))),
+          h('button', { class: 'btn sm', style: 'margin-top:8px', onclick: signOut }, h('span', { html: ICONS.out }), 'Sign out'),
+          h('div', { class: 'muted small', style: 'margin-top:10px' }, 'Relay ' + state.version,
+            state.latest ? h('a', { href: '#', style: 'display:block', onclick: (e) => { e.preventDefault(); updateHelp(); } }, state.latest + ' is available') : null))),
       h('main', { class: 'main' }, h('div', { class: 'head' }, h('div', null, h('h1', null, title), sub ? h('div', { class: 'muted' }, sub) : null), h('div', { class: 'row' }, actions)), content));
   }
   const show = (node) => { app.replaceChildren(node); };
@@ -117,7 +121,7 @@
   async function route() {
     try {
       const st = await api('GET', '/state');
-      state.setupNeeded = st.setupNeeded; state.version = st.version; state.baseUrl = st.baseUrl || location.origin;
+      state.setupNeeded = st.setupNeeded; state.version = st.version; state.latest = st.latest || null; state.baseUrl = st.baseUrl || location.origin;
       if (st.authenticated) { state.user = st.user; state.csrf = st.csrf; } else state.user = null;
     } catch (e) { show(h('div', { class: 'center' }, h('div', { class: 'card auth' }, 'Cannot reach the relay: ' + e.message))); return; }
     if (state.setupNeeded) return viewSetup();
@@ -175,7 +179,15 @@
     const o = await api('GET', '/overview');
     const tile = (n, l) => h('div', { class: 'stat' }, h('b', null, n), h('span', null, l));
     const online = o.hosts.filter((x) => x.online).length;
-    show(shell('overview', 'Overview', 'Signed in as ' + state.user.username + ' · relay ' + state.version, null,
+    show(shell('overview', 'Overview', 'Signed in as ' + state.user.username + ' · relay ' + state.version,
+      h('button', { class: 'btn primary', onclick: () => connectDevice() }, h('span', { html: ICONS.qr }), 'Connect a device'),
+      state.latest ? h('div', { class: 'card', style: 'border-color:var(--accent)' }, h('b', null, 'Relay ' + state.latest + ' is available. '),
+        'This relay runs ' + state.version + '. ', h('a', { href: '#', onclick: (e) => { e.preventDefault(); updateHelp(); } }, 'How to update')) : null,
+      o.hosts.length === 0 || o.devices === 0 ? h('div', { class: 'card' }, h('h2', null, 'Get started'),
+        h('p', null, '1. ', h('b', null, 'Connect a device: '), 'press ', h('b', null, 'Connect a device'), ' and scan the QR code with the Android app, ',
+          'or paste the link into the desktop app (Add Host → Paste an mcd:// link) or the terminal menu (', h('span', { class: 'mono' }, 'mcd'), ' on a headless server).'),
+        state.user.isAdmin ? h('p', null, '2. ', h('b', null, 'Add a host: '), 'on the server run ', h('span', { class: 'mono' }, 'mcd host pair'),
+          ' (or open the ', h('span', { class: 'mono' }, 'mcd'), ' menu) and enter its address and code on the ', h('a', { href: '#/hosts' }, 'Hosts'), ' page.') : null) : null,
       h('div', { class: 'card' }, h('div', { class: 'stats' }, tile(online + ' / ' + o.hosts.length, 'hosts online'), tile(o.devices, 'devices'),
         o.users != null ? tile(o.users, 'users') : null, tile(o.tunnels.length, 'open connections'))),
       !state.user.totpEnabled ? h('div', { class: 'card', style: 'border-color:var(--warn)' }, h('b', null, 'Two-factor authentication is off. '),
@@ -187,6 +199,32 @@
       o.tunnels.length ? h('div', { class: 'card' }, h('h2', null, 'Open connections'), table(['User', 'Device', 'Host', 'From', 'Since'],
         o.tunnels.map((t) => h('tr', null, h('td', null, t.user), h('td', null, t.device), h('td', null, t.host), h('td', { class: 'mono small' }, t.ip), h('td', { class: 'muted' }, ago(t.since)))), '')) : null,
       o.events.length ? h('div', { class: 'card' }, h('h2', null, 'Recent activity'), eventsTable(o.events), h('a', { href: '#/activity' }, 'All activity →')) : null));
+  }
+
+  // ---------------------------------------------------------------- QR codes (the same mcd:// links the Android app scans)
+  function qrBlock(c, caption) {
+    if (!c.uri) return null;
+    return h('div', null, c.qr ? h('div', { class: 'qr', html: c.qr }) : null,
+      h('p', { class: 'muted small', style: 'text-align:center' }, caption),
+      h('div', { class: 'row', style: 'justify-content:center;gap:6px' }, h('input', { type: 'text', readonly: true, value: c.uri, class: 'mono small', style: 'flex:1;min-width:0', onfocus: (e) => e.target.select() }),
+        h('button', { class: 'btn sm', type: 'button', onclick: () => copyText(c.uri) }, 'Copy link')));
+  }
+  async function connectDevice() {
+    try {
+      const c = await api('POST', '/paircodes', { minutes: 15, note: 'Connect a device' });
+      modal('Connect a device', h('div', null,
+        h('p', { class: 'muted' }, 'Signs a phone or computer in to this relay as ' + c.username + '. Works once, for 15 minutes.'),
+        qrBlock(c, 'Android: tap Scan QR code. Desktop app: Add Host → Paste an mcd:// link. Headless server: run mcd and pick "Join a relay".'),
+        h('p', { class: 'muted small' }, 'No camera? Relay address ', h('span', { class: 'mono' }, c.url), ', pairing code ', h('b', { class: 'mono' }, c.code), '.')));
+    } catch (e) { fail(e); }
+  }
+  function updateHelp() {
+    modal('Update the relay', h('div', null,
+      h('p', null, 'Relay ' + state.latest + ' is on GitHub; this one runs ' + state.version + '. The image ', h('span', { class: 'mono' }, 'ghcr.io/flesheatingbug/mcd-relay:latest'), ' already has it.'),
+      h('p', null, h('b', null, 'Portainer stack from the Git repository: '), 'it updates by itself if automatic updates and "Re-pull image" are on. To do it now: Stacks → mcd-relay → Pull and redeploy.'),
+      h('p', null, h('b', null, 'Any other stack: '), 'pull the image and recreate the container, e.g.'),
+      h('div', { class: 'mono small' }, 'docker compose pull && docker compose up -d'),
+      h('p', { class: 'muted small' }, 'Your users, devices and hosts are kept in the /config volume.')));
   }
 
   // ---------------------------------------------------------------- hosts
@@ -203,11 +241,12 @@
   async function hostCode(x) {
     try {
       const c = await api('POST', '/hosts/' + x.id + '/paircode', {});
-      modal('Pairing code for ' + x.name, h('div', null, h('div', { class: 'bigcode' }, c.code.slice(0, 3) + ' ' + c.code.slice(3)),
-        h('p', { class: 'muted' }, 'Valid ' + c.minutes + ' minutes, for one device. In the client: Add Host → Connect through an mcd relay, address ', h('span', { class: 'mono' }, c.address), '. Check the fingerprint:'),
+      modal('Pair a device with ' + x.name, h('div', null,
+        qrBlock(c, 'Scan with the Android app (Scan QR code), or copy the link into the desktop app (Add Host → Paste an mcd:// link) or the mcd terminal menu.'),
+        h('div', { class: 'bigcode' }, c.code.slice(0, 3) + ' ' + c.code.slice(3)),
+        h('p', { class: 'muted' }, 'Valid ' + c.minutes + ' minutes, for one device. To type it instead: Add Host → Connect through an mcd relay, address ', h('span', { class: 'mono' }, c.address), '. Check the fingerprint:'),
         h('div', { class: 'mono small', style: 'word-break:break-all' }, c.fingerprint),
-        c.qr ? h('div', null, h('div', { class: 'qr', html: c.qr }), h('p', { class: 'muted small', style: 'text-align:center' }, 'Or scan this with the Android app (Add host → Scan QR code).')) : null,
-        h('p', { class: 'muted small' }, 'Easier: sign the client in to this relay (Add Host → Sign in to a relay); it pairs hosts by itself.')));
+        h('p', { class: 'muted small' }, 'Easier still: connect the device to this relay (Connect a device); it can then pair every host you may use by itself.')));
     } catch (e) { fail(e); }
   }
   async function viewHosts(id) {
@@ -220,7 +259,7 @@
       const memUsed = x.memory ? x.memory.total - x.memory.available : 0;
       show(shell('hosts', x.name, h('span', null, h('span', { class: 'dot ' + (x.online ? 'on' : 'off') }), (x.online ? 'Online' : 'Offline') + ' · ' + (x.os || '') + ' · ' + x.address),
         [h('button', { class: 'btn', onclick: async () => { try { await api('POST', '/hosts/' + x.id + '/refresh', {}); route(); } catch (e) { fail(e); } } }, 'Refresh'),
-          h('button', { class: 'btn primary', onclick: () => hostCode(x) }, 'Make pairing code')],
+          h('button', { class: 'btn primary', onclick: () => hostCode(x) }, h('span', { html: ICONS.qr }), 'Pair a device (QR code)')],
         h('a', { href: '#/hosts', class: 'muted small' }, '← All hosts'),
         x.error ? h('div', { class: 'card', style: 'border-color:var(--danger)' }, h('b', null, 'Last check failed: '), x.error) : null,
         h('div', { class: 'card' }, h('h2', null, 'System'), h('div', { class: 'stats' },
@@ -264,7 +303,8 @@
       hosts.length ? h('div', { class: 'grid' }, hosts.map((x) => h('div', { class: 'card pcard', onclick: () => { location.hash = '#/hosts/' + x.id; } },
         h('div', { class: 'row', style: 'justify-content:space-between' }, h('h2', { style: 'margin:0' }, h('span', { class: 'dot ' + (x.online ? 'on' : 'off') }), x.name), h('span', { class: 'badge' }, x.os_id || '?')),
         h('div', { class: 'muted small' }, x.os || ''), h('div', { class: 'mono small', style: 'margin-top:6px' }, x.address),
-        h('div', { class: 'muted small', style: 'margin-top:6px' }, x.online ? 'up ' + uptime(x.uptime) : (x.error || 'not checked yet'))))
+        h('div', { class: 'row', style: 'justify-content:space-between;margin-top:6px' }, h('span', { class: 'muted small' }, x.online ? 'up ' + uptime(x.uptime) : (x.error || 'not checked yet')),
+          h('button', { class: 'btn sm', title: 'Show a QR code that pairs a device with this host', onclick: (e) => { e.stopPropagation(); hostCode(x); } }, h('span', { html: ICONS.qr }), 'QR code'))))
       ) : h('div', { class: 'card empty' }, admin ? 'No hosts yet. Install mcd on a machine (sudo ./install.sh), run "mcd host pair" there, then Add host.' : 'No hosts are shared with you yet.')));
   }
 
@@ -277,9 +317,8 @@
       sel ? field('For user', sel) : null, field('Note', note), field('Valid for', mins)), [{ text: 'Cancel' }, { text: 'Make code', primary: true, onclick: async () => {
       try {
         const c = await api('POST', '/paircodes', { userId: sel ? Number(sel.value) : undefined, note: note.value, minutes: Number(mins.value) });
-        modal('Pairing code', h('div', null, h('div', { class: 'bigcode' }, c.code),
-          c.qr ? h('div', { class: 'qr', html: c.qr }) : null,
-          c.qr ? h('p', { class: 'muted small', style: 'text-align:center' }, 'On a phone: open the Android app and tap Scan QR code (or point the camera at it).') : null,
+        modal('Pairing code', h('div', null, qrBlock(c, 'On a phone: open the Android app and tap Scan QR code. On a computer: copy the link into the app (Add Host → Paste an mcd:// link).'),
+          h('div', { class: 'bigcode' }, c.code),
           h('p', null, 'In the client: ', h('b', null, 'Add Host → Sign in to a relay'), ', relay address ', h('span', { class: 'mono' }, c.url), ' ',
             h('button', { class: 'btn sm', onclick: () => copyText(c.url) }, 'Copy'), ', then "Use a pairing code".'),
           h('p', { class: 'muted small' }, 'For ' + c.username + '. Works once, until ' + new Date(c.expires * 1000).toLocaleString() + '.')));
