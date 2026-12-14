@@ -14,6 +14,9 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.verticalScroll
 import mcd.android.desktop.DesktopScreen
 import mcd.android.ui.AddDirectScreen
 import mcd.android.ui.HomeScreen
@@ -38,6 +41,7 @@ sealed class Screen {
 class MainActivity : ComponentActivity() {
     private val stack = mutableStateListOf<Screen>(Screen.Home)
     private var pendingLink by mutableStateOf<String?>(null)
+    private var crash by mutableStateOf<String?>(null)
 
     private fun go(s: Screen) { stack.add(s) }
     private fun back() { if (stack.size > 1) stack.removeAt(stack.size - 1) else finish() }
@@ -48,6 +52,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        crash = CrashLog.take(this)
         handle(intent)
         setContent {
             McdTheme {
@@ -71,6 +76,24 @@ class MainActivity : ComponentActivity() {
                             Screen.Settings -> SettingsScreen(::back)
                             is Screen.Desktop -> DesktopScreen(s.hostId, ::back)
                         }
+                        crash?.let { text ->
+                            val clip = androidx.compose.ui.platform.LocalClipboardManager.current
+                            androidx.compose.material3.AlertDialog(
+                                onDismissRequest = { crash = null },
+                                title = { androidx.compose.material3.Text("The app crashed last time") },
+                                text = {
+                                    androidx.compose.foundation.layout.Box(Modifier.heightIn(max = 420.dp)) {
+                                        androidx.compose.material3.Text(text, fontSize = androidx.compose.ui.unit.TextUnit(11f, androidx.compose.ui.unit.TextUnitType.Sp),
+                                            modifier = Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()))
+                                    }
+                                },
+                                confirmButton = {
+                                    androidx.compose.material3.TextButton(onClick = { clip.setText(androidx.compose.ui.text.AnnotatedString(text)); crash = null }) {
+                                        androidx.compose.material3.Text("Copy and close")
+                                    }
+                                },
+                            )
+                        }
                         pendingLink?.let { text ->
                             LinkDialog(text) { out ->
                                 pendingLink = null
@@ -92,6 +115,8 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         handle(intent)
     }
+
+    fun onNewIntentForTest(i: Intent) = handle(i)
 
     private fun handle(i: Intent?) {
         i ?: return

@@ -26,6 +26,7 @@ class McdApp : Application() {
     override fun onCreate() {
         super.onCreate()
         app = this
+        CrashLog.install(this)
         store = Store(this)
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH_SYNC, "Background sync", NotificationManager.IMPORTANCE_MIN))
@@ -125,4 +126,24 @@ class HostSession(private val ctx: Context, host: SavedHost) {
     }
 
     fun refreshAsync() { McdApp.app.scope.launch { refresh() } }
+}
+
+/** Keeps the last crash so the app can show it (and you can copy it) on the next start. */
+object CrashLog {
+    private fun file(c: Context) = java.io.File(c.filesDir, "last-crash.txt")
+
+    fun install(c: Context) {
+        val prev = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            runCatching {
+                val sw = java.io.StringWriter()
+                e.printStackTrace(java.io.PrintWriter(sw))
+                file(c).writeText("Mirror Clone Desktop ${BuildConfig.VERSION_NAME}, Android ${android.os.Build.VERSION.RELEASE} " +
+                    "(${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}), thread ${t.name}\n\n$sw")
+            }
+            prev?.uncaughtException(t, e)
+        }
+    }
+
+    fun take(c: Context): String? = file(c).takeIf { it.exists() }?.let { f -> f.readText().also { f.delete() } }
 }

@@ -25,7 +25,7 @@ jobs:
       - name: Build and test
         run: |
           set -o pipefail
-          ./gradlew --no-daemon --stacktrace :core:test :app:assembleDebug 2>&1 | tee build.log
+          ./gradlew --no-daemon --stacktrace :core:test :app:testDebugUnitTest :app:assembleDebug 2>&1 | tee build.log
       - name: Check the release signing key
         # Says whether the secrets release.yml needs are set and work, without showing them.
         if: github.event_name == 'push'
@@ -53,6 +53,18 @@ jobs:
           [ -n "$msg" ] && echo "::error title=Gradle::$msg" || true
           grep -E '^e: ' build.log | sed -E 's#file://[^ ]*/android/app/src/main/java/mcd/android/##' > errors.txt || true
           head -9 errors.txt | while IFS= read -r l; do echo "::error title=Kotlin::$l"; done
+      - name: Test failures as annotations
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import glob, re, html
+          for f in glob.glob('*/build/test-results/**/*.xml', recursive=True)[:20]:
+              s = open(f).read()
+              for m in re.finditer(r'<testcase name="([^"]+)" classname="([^"]+)"[^>]*>\s*<failure[^>]*>(.*?)</failure>', s, re.S):
+                  body = html.unescape(m.group(3)).splitlines()
+                  keep = [l for l in body if not l.strip().startswith(('at org.junit', 'at java.base', 'at org.robolectric.internal', 'at jdk.', 'at kotlin.coroutines'))][:45]
+                  print('::error title=Test %s.%s::%s' % (m.group(2).split('.')[-1], m.group(1), '%0A'.join(x.replace('%', '%25') for x in keep)))
+          PY
       - name: More errors (10-19)
         if: failure()
         run: sed -n '10,19p' errors.txt 2>/dev/null | while IFS= read -r l; do echo "::error title=Kotlin::$l"; done
