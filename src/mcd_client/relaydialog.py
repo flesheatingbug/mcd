@@ -164,8 +164,7 @@ class RelayDialog(QDialog):
         self.rows[self.otp].setVisible(on)
 
     def _url(self):
-        u = self.url.text().strip().rstrip('/')
-        return u if '://' in u else 'https://' + u
+        return net.relay_url(self.url.text())
 
     def say(self, text, bad=False):
         self.msg.setText('<span style="color:%s">%s</span>' % ('#c01c28' if bad else 'gray', text))

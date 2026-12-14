@@ -38,7 +38,12 @@ class RelayApi(url: String, val token: String? = null) {
         } catch (e: RelayException) {
             throw e
         } catch (e: IOException) {
-            throw RelayException(0, "Cannot reach the relay at $url: ${e.message ?: e.javaClass.simpleName}", false)
+            val m = e.message ?: e.javaClass.simpleName
+            if (url.startsWith("https://") && (e is javax.net.ssl.SSLException) && ("version" in m.lowercase() || "plaintext" in m.lowercase() || "unrecognized" in m.lowercase())) {
+                throw RelayException(0, "The relay at $url does not speak https on that port. Use http://${url.removePrefix("https://")} " +
+                    "(or the https address of your proxy).", false)
+            }
+            throw RelayException(0, "Cannot reach the relay at $url: $m", false)
         } finally {
             c.disconnect()
         }
@@ -81,9 +86,20 @@ class RelayApi(url: String, val token: String? = null) {
     fun linkPoll(id: String, secret: String) = call("POST", "/api/client/link/poll", obj("id" to id, "secret" to secret))
 
     companion object {
+        /** A relay address as typed: keep its scheme; without one, plain http for a LAN address or port 7421, else https. */
         fun normUrl(u: String): String {
             val t = u.trim().trimEnd('/')
-            return if ("://" in t) t else "https://$t"
+            if ("://" in t) return t
+            val host = t.substringBefore('/')
+            val name = if (host.count { it == ':' } == 1) host.substringBefore(':') else host.trim('[', ']')
+            val port = if (host.count { it == ':' } == 1) host.substringAfter(':') else ""
+            val ip = Regex("^(\\d+)\\.(\\d+)\\.\\d+\\.\\d+$").find(name)?.groupValues
+            val private = when {
+                ip != null -> ip[1] == "10" || ip[1] == "127" || (ip[1] == "192" && ip[2] == "168") ||
+                    (ip[1] == "172" && ip[2].toInt() in 16..31) || (ip[1] == "100" && ip[2].toInt() in 64..127)
+                else -> name.endsWith(".local") || name.endsWith(".lan") || '.' !in name
+            }
+            return (if (private || port == "7421") "http://" else "https://") + t
         }
     }
 }
