@@ -44,8 +44,14 @@ find AppDir -name __pycache__ -prune -exec rm -rf {} +
 AppDir/opt/python/bin/python3 -m compileall -q AppDir/opt/mcd/src >/dev/null || true
 cp "$ROOT/appimage/AppRun" AppDir/AppRun
 chmod 755 AppDir/AppRun
-cp "$ROOT/src/mcd_client/mcd-client.svg" AppDir/mcd-client.svg
-cp AppDir/mcd-client.svg AppDir/.DirIcon
+# the icon as PNG (appimagetool wants a PNG .DirIcon), drawn with the bundled Qt
+QT_QPA_PLATFORM=offscreen AppDir/opt/python/bin/python3 -c '
+import sys
+from PySide6.QtGui import QGuiApplication, QIcon
+app = QGuiApplication([])
+pm = QIcon(sys.argv[1]).pixmap(256, 256)
+assert not pm.isNull() and pm.save(sys.argv[2])' "$ROOT/src/mcd_client/mcd-client.svg" AppDir/mcd-client.png
+cp AppDir/mcd-client.png AppDir/.DirIcon
 mkdir -p AppDir/usr/share/applications
 cat > AppDir/mcd-client.desktop <<DESK
 [Desktop Entry]
@@ -64,6 +70,9 @@ cp AppDir/mcd-client.desktop AppDir/usr/share/applications/
 echo "==> Smoke test"
 MCD_SMOKE_TEST="$WORK/smoke.txt" QT_QPA_PLATFORM=offscreen AppDir/AppRun || { cat "$WORK/smoke.txt"; exit 1; }
 cat "$WORK/smoke.txt"
+
+chmod -R a+rX,go-w AppDir
+chmod 755 AppDir AppDir/AppRun
 
 echo "==> appimagetool"
 curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
