@@ -94,7 +94,10 @@ def check():
         m = fetch_manifest()
         state.update(checked=time.time(), latest=m['version'], notes=m.get('notes', ''), error='', manifest=m)
     except Exception as e:  # noqa: BLE001
-        state.update(checked=time.time(), error=str(getattr(e, 'message', e)))
+        msg = str(getattr(e, 'message', e))
+        if getattr(e, 'code', None) == 404:
+            msg = 'no release is published on GitHub yet'
+        state.update(checked=time.time(), error=msg)
     return status()
 
 
