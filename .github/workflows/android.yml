@@ -1,0 +1,69 @@
+name: Android
+
+# Builds the Android app (debug APK, signed with the public key in android/app/debug.keystore so each build
+# installs over the last) and runs the core tests. Release APKs are built by release.yml.
+on:
+  push:
+    paths: ['android/**', 'src/mcd_host/__init__.py', '.github/workflows/android.yml']
+  pull_request:
+    paths: ['android/**', 'src/mcd_host/__init__.py', '.github/workflows/android.yml']
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build and test
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon --stacktrace :core:test :app:assembleDebug 2>&1 | tee build.log
+      - name: Check the release signing key
+        # Says whether the secrets release.yml needs are set and work, without showing them.
+        if: github.event_name == 'push'
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          STORE_PW: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PW: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          missing=""
+          for v in KEYSTORE_B64 STORE_PW KEY_ALIAS KEY_PW; do [ -n "${!v}" ] || missing="$missing $v"; done
+          if [ -n "$missing" ]; then echo "::warning title=Release key::Missing secrets:$missing"; exit 0; fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/k.jks" || { echo "::warning title=Release key::ANDROID_KEYSTORE_B64 is not valid base64"; exit 0; }
+          if keytool -list -keystore "$RUNNER_TEMP/k.jks" -storepass "$STORE_PW" -alias "$KEY_ALIAS" >/dev/null 2>&1; then
+            echo "::notice title=Release key::Keystore opens and alias $KEY_ALIAS exists"
+          else
+            echo "::warning title=Release key::The keystore does not open with ANDROID_KEYSTORE_PASSWORD, or has no alias $KEY_ALIAS"
+          fi
+          rm -f "$RUNNER_TEMP/k.jks"
+      - name: Show errors as annotations
+        if: failure()
+        run: |
+          # Gradle's summary of what went wrong, then Kotlin compiler errors (GitHub shows 10 annotations per step)
+          msg=$(sed -n '/What went wrong/,/\* Try/p' build.log | head -40 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+          [ -n "$msg" ] && echo "::error title=Gradle::$msg" || true
+          grep -E '^e: ' build.log | sed -E 's#file://[^ ]*/android/app/src/main/java/mcd/android/##' > errors.txt || true
+          head -9 errors.txt | while IFS= read -r l; do echo "::error title=Kotlin::$l"; done
+      - name: More errors (10-19)
+        if: failure()
+        run: sed -n '10,19p' errors.txt 2>/dev/null | while IFS= read -r l; do echo "::error title=Kotlin::$l"; done
+      - name: More errors (20-29)
+        if: failure()
+        run: sed -n '20,29p' errors.txt 2>/dev/null | while IFS= read -r l; do echo "::error title=Kotlin::$l"; done
+      - name: More errors (30-39)
+        if: failure()
+        run: sed -n '30,39p' errors.txt 2>/dev/null | while IFS= read -r l; do echo "::error title=Kotlin::$l"; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mcd-android-debug
+          path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: ignore

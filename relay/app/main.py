@@ -270,7 +270,11 @@ def host_pair_code(ctx, req, h, who, user=None):
 
 @route('POST', r'/api/gui/hosts/(\d+)/paircode')
 def g_host_code(ctx, req, hid):
-    return host_pair_code(ctx, req, get_host(ctx, req, hid), 'manual pairing')
+    out = host_pair_code(ctx, req, get_host(ctx, req, hid), 'manual pairing')
+    out['uri'] = qrlink.link_uri('host', r=req.base_url(), a=out['address'], f=out['fingerprint'].replace(':', '').lower(),
+                                 c=out['code'], n=out['name'][:40])
+    out['qr'] = qrlink.qr_svg(out['uri'])
+    return out
 
 
 @route('GET', r'/api/gui/hosts/(\d+)/clients', 'admin')
@@ -343,7 +347,8 @@ def g_new_code(ctx, req):
     minutes = max(1, min(1440, int(b.get('minutes') or 15)))
     code, exp = ctx.store.new_pair_code(uid, req.user['id'], minutes, str(b.get('note', ''))[:80])
     ctx.store.log('pair-code', 'for %s, %d min' % (target['username'], minutes), req.user['username'], req.ip)
-    return {'code': code, 'expires': exp, 'username': target['username'], 'url': req.base_url()}
+    uri = qrlink.link_uri('pair', r=req.base_url(), c=code)
+    return {'code': code, 'expires': exp, 'username': target['username'], 'url': req.base_url(), 'uri': uri, 'qr': qrlink.qr_svg(uri)}
 
 
 @route('DELETE', r'/api/gui/paircodes/(\d+)')
@@ -571,6 +576,7 @@ class Req:
             n = int(self.h.headers.get('Content-Length') or 0)
             if n > 1 << 20:
                 raise ApiError(413, 'Request too large.')
+            self.body_read = True
             try:
                 v = json.loads(self.h.rfile.read(n) or b'{}') if n else {}
             except ValueError:
@@ -679,9 +685,12 @@ class Handler(BaseHTTPRequestHandler):
                     if not d or d['disabled']:
                         raise ApiError(401, 'This device is not signed in to the relay (or was removed).')
                     req.device = d
-                return self.send(200, fn(ctx, req, *mm.groups()), req=req)
+                result = fn(ctx, req, *mm.groups())
+                self.drain(req)
+                return self.send(200, result, req=req)
             raise ApiError(404, 'Not found.')
         except ApiError as e:
+            self.drain(req)
             self.send(e.status, dict({'error': e.message}, **e.extra), req=req)
         except (BrokenPipeError, ConnectionResetError):
             self.close_connection = True
@@ -691,6 +700,16 @@ class Handler(BaseHTTPRequestHandler):
                 self.send(500, {'error': 'Relay error: %s' % e})
             except OSError:
                 pass
+
+    def drain(self, req):
+        """Read a request body the handler did not use, so the next request on a kept-alive connection starts clean."""
+        if getattr(req, 'body_read', False) or self.close_connection:
+            return
+        n = int(self.headers.get('Content-Length') or 0)
+        if 0 < n <= 1 << 20:
+            self.rfile.read(n)
+        elif n:
+            self.close_connection = True
 
     def do_GET(self):
         self.handle_any('GET')
@@ -776,6 +795,9 @@ class Server(ThreadingHTTPServer):
 
     def handle_error(self, request, client_address):
         pass
+
+
+from . import qrlink  # noqa: E402  (QR pairing routes; imports names defined above)
 
 
 def poller(ctx):

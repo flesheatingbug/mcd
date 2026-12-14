@@ -55,11 +55,48 @@ jobs:
           name: release-linux
           path: out/
 
+  android:
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.tag }}
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build the signed APK
+        # Needs the release key in repository secrets (see android/README.md). Without them this job
+        # uploads nothing, and the release simply has no Android build.
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          MCD_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          MCD_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          MCD_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          V=${{ needs.version.outputs.version }}
+          mkdir -p out
+          if [ -z "$KEYSTORE_B64" ]; then echo "::warning::No Android release key in secrets; skipping the APK."; exit 0; fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          export MCD_KEYSTORE="$RUNNER_TEMP/release.jks"
+          (cd android && ./gradlew --no-daemon :app:assembleRelease)
+          cp android/app/build/outputs/apk/release/app-release.apk "out/mcd-android-$V.apk"
+          CODE=$(echo "$V" | awk -F. '{print $1*10000 + $2*100 + $3}')
+          printf '{"platform": "android", "file": "mcd-android-%s.apk", "version_code": %s}\n' "$V" "$CODE" > out/platform.json
+          rm -f "$RUNNER_TEMP/release.jks"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-android
+          path: out/
+          if-no-files-found: ignore
+
   # Other platforms add a job here that uploads release-<platform> (see docs/UPDATES.md)
   # and add it to publish.needs.
 
   publish:
-    needs: [version, linux]
+    needs: [version, linux, android]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
