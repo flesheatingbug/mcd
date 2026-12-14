@@ -206,6 +206,7 @@
       modal('Pairing code for ' + x.name, h('div', null, h('div', { class: 'bigcode' }, c.code.slice(0, 3) + ' ' + c.code.slice(3)),
         h('p', { class: 'muted' }, 'Valid ' + c.minutes + ' minutes, for one device. In the client: Add Host → Connect through an mcd relay, address ', h('span', { class: 'mono' }, c.address), '. Check the fingerprint:'),
         h('div', { class: 'mono small', style: 'word-break:break-all' }, c.fingerprint),
+        c.qr ? h('div', null, h('div', { class: 'qr', html: c.qr }), h('p', { class: 'muted small', style: 'text-align:center' }, 'Or scan this with the Android app (Add host → Scan QR code).')) : null,
         h('p', { class: 'muted small' }, 'Easier: sign the client in to this relay (Add Host → Sign in to a relay); it pairs hosts by itself.')));
     } catch (e) { fail(e); }
   }
@@ -277,6 +278,8 @@
       try {
         const c = await api('POST', '/paircodes', { userId: sel ? Number(sel.value) : undefined, note: note.value, minutes: Number(mins.value) });
         modal('Pairing code', h('div', null, h('div', { class: 'bigcode' }, c.code),
+          c.qr ? h('div', { class: 'qr', html: c.qr }) : null,
+          c.qr ? h('p', { class: 'muted small', style: 'text-align:center' }, 'On a phone: open the Android app and tap Scan QR code (or point the camera at it).') : null,
           h('p', null, 'In the client: ', h('b', null, 'Add Host → Sign in to a relay'), ', relay address ', h('span', { class: 'mono' }, c.url), ' ',
             h('button', { class: 'btn sm', onclick: () => copyText(c.url) }, 'Copy'), ', then "Use a pairing code".'),
           h('p', { class: 'muted small' }, 'For ' + c.username + '. Works once, until ' + new Date(c.expires * 1000).toLocaleString() + '.')));

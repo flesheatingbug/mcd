@@ -461,6 +461,15 @@ def relay_pair(url, code, device):
     return _relay_call(url, 'POST', '/api/client/pair', {'code': code, 'device': device})
 
 
+def relay_link_start(url, device, platform='linux'):
+    """Ask the relay for a QR code that a signed-in phone can scan to let this client in (see relay/app/qrlink.py)."""
+    return _relay_call(url, 'POST', '/api/client/link/start', {'device': device, 'platform': platform, 'relay': url.rstrip('/')})
+
+
+def relay_link_poll(url, rid, secret):
+    return _relay_call(url, 'POST', '/api/client/link/poll', {'id': rid, 'secret': secret})
+
+
 def relay_me(url, token):
     return _relay_call(url, 'GET', '/api/client/me', token=token)
 
