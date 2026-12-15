@@ -68,6 +68,7 @@ jobs:
           cp -r install.sh uninstall.sh src host README.md "stage/mcd-$V/"
           find stage -name __pycache__ -prune -exec rm -rf {} +
           tar -C stage -czf "out/mcd-linux-$V.tar.gz" "mcd-$V"
+          cp "out/mcd-linux-$V.tar.gz" out/mcd-linux.tar.gz   # fixed name for .../releases/latest/download/ links
           printf '{"platform": "linux", "file": "mcd-linux-%s.tar.gz", "install": "sudo ./install.sh"}\n' "$V" > out/platform.json
       - uses: actions/upload-artifact@v4
         with:
@@ -103,6 +104,7 @@ jobs:
           export MCD_KEYSTORE="$RUNNER_TEMP/release.jks"
           (cd android && ./gradlew --no-daemon :app:assembleRelease)
           cp android/app/build/outputs/apk/release/app-release.apk "out/mcd-android-$V.apk"
+          cp "out/mcd-android-$V.apk" out/mcd-android.apk   # fixed name for .../releases/latest/download/ links
           CODE=$(echo "$V" | awk -F. '{print $1*10000 + $2*100 + $3}')
           printf '{"platform": "android", "file": "mcd-android-%s.apk", "version_code": %s}\n' "$V" "$CODE" > out/platform.json
           rm -f "$RUNNER_TEMP/release.jks"
@@ -145,6 +147,9 @@ jobs:
           $v = "${{ needs.version.outputs.version }}"
           New-Item -ItemType Directory out | Out-Null
           Copy-Item "dist\MirrorCloneDesktop-$v-Setup.exe", "dist\MirrorCloneDesktop-$v-portable.zip" out\
+          # fixed names for .../releases/latest/download/ links
+          Copy-Item "dist\MirrorCloneDesktop-$v-Setup.exe" out\MirrorCloneDesktop-Setup.exe
+          Copy-Item "dist\MirrorCloneDesktop-$v-portable.zip" out\MirrorCloneDesktop-portable.zip
           @{platform = 'windows'; file = "MirrorCloneDesktop-$v-Setup.exe"; portable = "MirrorCloneDesktop-$v-portable.zip"} |
             ConvertTo-Json -Compress | Set-Content -Encoding ascii out\platform.json
           Get-Content out\platform.json

@@ -1,108 +1,159 @@
-# Mirror Clone Desktop (mcd)
+# Mirror Clone Desktop
 
-Open a computer from another computer and get **its desktop, drawn natively on yours**: its files, terminal, Docker
-containers, services, processes and packages, as if you were sitting at it.
+Open your computers from anywhere and get **their desktop, drawn natively on yours**: files, terminal, Docker
+containers, services, processes, packages and users, as if you were sitting at them.
 
-**There is no screen or window streaming of any kind.** The host agent describes the machine as data over an API
-(a folder listing, a container's state, a log, terminal text), and the client draws its own desktop in the style of
-the host's OS from that data and acts on the host directly.
+**Nothing is streamed.** It is not a remote desktop. The computer you open (the *host*) describes itself as data
+(a folder listing, a container's state, a log, terminal text), and your app draws its own desktop in the style of
+the host's OS from that data and acts on the host directly. So it is fast, works on a weak connection, and the desktop
+size is whatever suits *your* screen.
+
+<p align="center"><img src="docs/screenshots/overview.png" width="720" alt="A Debian server's desktop drawn by the app"></p>
+
+## Download
+
+| You want to… | Get this | |
+|---|---|---|
+| Use it on a **Linux desktop** (CachyOS, Fedora, Ubuntu…) | [**MirrorCloneDesktop-x86_64.AppImage**](https://github.com/flesheatingbug/mcd/releases/latest/download/MirrorCloneDesktop-x86_64.AppImage) | updates itself |
+| Use it on **Windows 10 / 11** | [**MirrorCloneDesktop-Setup.exe**](https://github.com/flesheatingbug/mcd/releases/latest/download/MirrorCloneDesktop-Setup.exe) · [portable zip](https://github.com/flesheatingbug/mcd/releases/latest/download/MirrorCloneDesktop-portable.zip) | updates itself |
+| Use it on an **Android phone** | [**mcd-android.apk**](https://github.com/flesheatingbug/mcd/releases/latest/download/mcd-android.apk) | updates itself |
+| Open a **Linux server** (no screen) | [**mcd-linux.tar.gz**](https://github.com/flesheatingbug/mcd/releases/latest/download/mcd-linux.tar.gz), see [step 2](#2-install-it-on-the-server-you-want-to-open) | updates itself if you turn it on |
+| Reach your computers **from outside your home** | the relay, a Docker stack: [`relay/stack.yaml`](relay/stack.yaml), see [step 1](#1-optional-the-relay-reach-your-computers-from-anywhere) | image `ghcr.io/flesheatingbug/mcd-relay` |
+
+All files: [latest release](https://github.com/flesheatingbug/mcd/releases/latest) ·
+[all releases](https://github.com/flesheatingbug/mcd/releases).
 
 ```
- CachyOS laptop                                          headless Debian server
- ┌────────────────────────┐   TLS (pinned cert)         ┌───────────────────────────┐
- │ mcd  (the app)         │ ──────────────────────────▶ │ mcd host serve  (systemd) │
- │  tray icon, host list  │   JSON API + terminal text  │  files · docker · systemd │
- │  drawn Debian desktop  │                             │  processes · apt · PTY    │
- │  + hosting, can be off │                             │  users & groups           │
+ your laptop / phone                                       your server
+ ┌────────────────────────┐   encrypted, pinned cert    ┌───────────────────────────┐
+ │ Mirror Clone Desktop   │ ──────────────────────────▶ │ mcd hosting (a service)   │
+ │  draws the server's    │   data, not pictures        │  files · docker · systemd │
+ │  desktop natively      │                             │  processes · apt · shell  │
  └───────────┬────────────┘                             └─────────────▲─────────────┘
              │  from outside your network (optional)                  │
-             └──────▶  mcd-relay (Docker)  ── raw pipe, cannot read ──┘
+             └──────▶  relay (Docker)  ── passes it through, cannot read it ──┘
 ```
 
-**One program, `mcd`.** Every computer gets the same program. On a desktop it is the app *and* it hosts that
-computer (you can turn hosting off in the app). On a server without a screen it only hosts, and needs no Qt.
+## Get started in three steps
 
-| Part | What |
+### 1. (Optional) The relay: reach your computers from anywhere
+
+Skip this if you only use it at home. The relay is a small Docker container on your home network with a web
+dashboard for users, passwords, two-factor, devices and hosts. GitHub builds the image; nothing is built on your server.
+
+**Portainer (updates itself from GitHub):** *Stacks → Add stack → Repository*
+
+| Field | Value |
 |---|---|
-| [`src/mcd_host`](src/mcd_host) | the host side: Python 3 standard library only, HTTPS on port 7420, the `mcd-host` systemd service |
-| [`src/mcd_client`](src/mcd_client) | the app: PySide6 (Qt 6) with a tray icon; draws the host's desktop |
-| [`src/mcd`](src/mcd) | the `mcd` command: `mcd` opens the app, `mcd host …` runs and manages hosting |
-| [`relay/`](relay) | optional Docker relay: users, passwords, 2FA, devices and hosts in a web dashboard, plus the tunnel for reaching hosts from anywhere |
+| Repository URL | `https://github.com/flesheatingbug/mcd` |
+| Repository reference | `refs/heads/main` |
+| Compose path | `relay/stack.yaml` |
+| GitOps updates | on: *Polling* every hour, *Re-pull image* on, *Force redeployment* on |
+| Environment variables | `PUID`, `PGID`, `TZ`, `CONFIG_PATH` (data folder), `TUNNEL_ALLOW` (your LAN, e.g. `192.168.1.0/24`) |
 
-## 1. Install
+**Dockge, Dockhand or plain Docker Compose:** paste [`relay/stack.yaml`](relay/stack.yaml) into a new stack and
+deploy. Update with *pull and redeploy*, or `docker compose pull && docker compose up -d`.
 
-The same installer on every Linux computer. Re-run it to update (pairings and settings are kept).
+Then open `http://<your-server>:7421`, create the administrator account and turn on two-factor
+(*Account & security*). For https from outside, put it behind Nginx Proxy Manager with **Websockets support** on.
 
-```sh
-git clone https://github.com/flesheatingbug/mcd.git
-cd mcd
-sudo ./install.sh --headless     # a server with no screen (your Debian server): hosting only
-sudo ./install.sh                # a desktop (CachyOS): the app + hosting
-```
+### 2. Install it on the server you want to open
 
-**Desktop app as an AppImage (no install script):** download
-[`MirrorCloneDesktop-x86_64.AppImage`](https://github.com/flesheatingbug/mcd/releases/latest/download/MirrorCloneDesktop-x86_64.AppImage),
-`chmod +x` it and run it. On first start it offers to add itself to the app menu (it moves to `~/Applications`) and
-it updates itself from GitHub releases. To host that computer too, press **Install hosting…** in *Settings → Hosting*
-(asks for your password once).
-
-**On a server, just run `mcd`:** without a screen it opens a menu in the terminal: pair a device with a QR code,
-see and remove paired devices, add this computer to a relay, turn hosting on or off, and updates.
-`mcd menu` opens it anywhere.
-
-Without `--headless`/`--desktop` it picks desktop when the computer boots to a graphical login. Other options:
-`--user NAME` (the account devices act as by default, normally you), `--port 7420`, `--no-hosting`
-(install with hosting off). Everything goes to `/opt/mcd`, the command is `/usr/local/bin/mcd`.
-
-**Updating from the old separate host/client:** `git pull`, then `sudo ./install.sh --headless` on the server
-(`host/install.sh` still works and does the same) and `sudo ./install.sh` on the laptop. It moves the old
-`/opt/mcd-host` and `~/.local/share/mcd-client` installs over, keeps pairings and your saved hosts, and removes the
-old sudo rule (hosting now runs as root, see *Accounts* below).
-
-### Windows 10 / 11
-
-Download `MirrorCloneDesktop-<version>-Setup.exe` from the [latest release](https://github.com/flesheatingbug/mcd/releases/latest)
-and run it. It installs for your account only (no admin needed; you can pick *all users*), with a Start menu entry,
-an optional desktop icon and an optional *Start in the tray when I sign in*. A portable zip is there too.
-
-* It is the same app as on Linux and draws the host's desktop the same way. Closing windows keeps it in the
-  **system tray** (Windows 11 has no Quick Settings tiles for other apps; click the up arrow by the clock and drag the
-  icon onto the taskbar to keep it visible).
-* Settings, saved hosts and pairings live in `%APPDATA%\Mirror Clone Desktop`, the offline cache in `%LOCALAPPDATA%`.
-  *Settings → This app → Autostart* uses the usual *Run at sign-in* entry (Task Manager → Startup apps shows it).
-* **Updates** install themselves from GitHub releases; the app asks before restarting (see [docs/UPDATES.md](docs/UPDATES.md)).
-* Hosting a Windows computer is not there yet, so the *Hosting* tab and tray item are hidden on Windows.
-* Build it yourself: `powershell -ExecutionPolicy Bypass -File windows\build.ps1` (Python 3.11+, and Inno Setup 6
-  for the installer). CI builds and tests it on every change (`.github/workflows/windows.yml`).
-
-### Pair a device
-
-On the computer you want to open:
+On the server (Debian, Ubuntu, Arch…), as a user with sudo:
 
 ```sh
-mcd host pair                    # QR code, one-time code and certificate fingerprint (admins don't need sudo)
-mcd host pair --as tomas         # this device may only act as tomas (not root)
-mcd                              # or the terminal menu → 1 Pair a device; it waits and says when the device paired
+curl -fLO https://github.com/flesheatingbug/mcd/releases/latest/download/mcd-linux.tar.gz
+tar xzf mcd-linux.tar.gz && cd mcd-*/
+sudo ./install.sh --headless
 ```
 
-It prints a **QR code** (an `mcd://host` link) in the terminal. A phone scans it with the Android app. On another
-computer, in the app: **Add Host… → Paste an mcd:// link** and paste the link printed under the QR code, or
-**Add Host… → Directly with a pairing code** → address (e.g. `192.168.1.20`) → **Connect** → check the fingerprint
-matches → type the code. The host's desktop opens. On a desktop, **Settings → Hosting → Pair a device (QR code)**
-shows the same QR code and link and waits for the device.
+Then just type **`mcd`**. It opens a menu in the terminal:
 
-Other commands: `mcd host clients`, `mcd host allow <id> tomas,root`, `mcd host revoke <id>`,
-`mcd host fingerprint`, `mcd hosting on|off|status`. Logs: `journalctl -u mcd-host -f`.
-Remove everything: `sudo ./uninstall.sh` (`--purge` also deletes keys and pairings).
+```
+Mirror Clone Desktop 0.4.1  ·  fileserver
+  Hosting: on at 192.168.1.20:7420, 1 paired device(s)
 
-### Hosting on or off
+  1  Pair a device (QR code)
+  2  Paired devices
+  3  Add this computer to a relay
+  4  Turn hosting off
+  5  Updates
+  6  Certificate fingerprint
+  q  Quit
+```
 
-On a desktop, **Settings → Hosting** (or *Host this computer* in the tray menu) turns hosting on and off, shows the
-address and fingerprint, makes pairing codes and lists the devices that can open this computer. Off means the
-`mcd-host` service is stopped and won't start at boot; paired devices are kept. From a terminal: `mcd hosting off`.
-The installer adds a polkit rule so administrators (sudo/wheel) can do this without typing a password.
+* **1 Pair a device** shows a QR code in the terminal, waits, and tells you when the device has paired.
+* **3 Add this computer to a relay** signs in to your relay and adds this server to it for you.
+* **5 Updates** checks, installs, and turns automatic updates on or off.
 
-### Accounts: who you are on the host
+On a Linux **desktop** you can install the same way with `sudo ./install.sh` (app + hosting), or use the AppImage
+and press **Install hosting…** in *Settings → Hosting*.
+
+### 3. Open it from your laptop or phone
+
+Install the app ([downloads](#download)), then pair it with your server. Pairing works the same everywhere:
+the host (or the relay) shows a **QR code**, and under it an `mcd://` link.
+
+| On | How to pair |
+|---|---|
+| **Android** | tap **Scan QR code** and point it at the QR code |
+| **Linux / Windows app** | **Add Host… → Paste an mcd:// link**, paste the link shown under the QR code |
+| Through the **relay** | on the dashboard press **Connect a device** (scan or paste), then pick the hosts you may open |
+| By hand | **Add Host… → Directly with a pairing code**: the server's address, check the fingerprint, type the code |
+
+The host's desktop opens. Closing the window keeps the app in the system tray; double-click a host to open it again.
+
+**AppImage tips:** `chmod +x MirrorCloneDesktop-x86_64.AppImage` (or *Properties → Allow executing*) and run it.
+On first start it offers to **add itself to your app menu** (it moves to `~/Applications`). It checks GitHub for
+updates every few hours and asks before restarting into the new version.
+
+## Using the app
+
+* **Several hosts:** each host opens in its own desktop window; the tray menu lists them all.
+* **Desktop size:** *Follow the window*, *Full screen* or a fixed size like 1920 × 1080, per host from the menu at the
+  top right, or as the default in *Settings*. Scale (100–200 %) applies at the next start.
+* **Works offline:** the last state of each host is cached, so a desktop opens instantly and stays browsable while
+  the host is offline. It syncs every 30 seconds (you can change this).
+* **Host this computer:** *Settings → Hosting* (or *Host this computer* in the tray menu) turns hosting on and off,
+  shows a **QR code** to pair a device, and lists and removes the devices that can open this computer.
+* **App password:** *Settings → This app → Password* locks the app at start and, if you like, after 5–60 idle
+  minutes. The tray menu has **Lock now**. Forgot it? Delete `~/.config/mcd` and pair your hosts again.
+* **Updates:** *Settings → This app → Updates* shows the version, **Check now**, **Install** and
+  *Install updates automatically*.
+
+### Windows
+
+The installer needs no admin rights (you can pick *all users*) and offers a desktop icon and *Start in the tray when
+I sign in*. Windows 11 hides tray icons under the up arrow by the clock; drag the icon onto the taskbar to keep it
+visible. Hosting a Windows computer is not supported yet.
+
+### Android
+
+Scan QR codes to sign the phone in to the relay or pair a host, and scan the QR code another app shows to let that
+device into the relay. A Quick Settings tile keeps hosts synced in the background. See
+[android/README.md](android/README.md).
+
+## The relay dashboard
+
+<p align="center"><img src="docs/screenshots/relay-connect-device.png" width="640" alt="Connect a device on the relay dashboard"></p>
+
+| Dashboard page | What you do there |
+|---|---|
+| Overview | hosts online, devices, users, open connections, recent activity, **Connect a device** (also in the sidebar on every page): a QR code that signs a phone (scan) or computer (paste the link) in to the relay |
+| Hosts | **QR code** on each host: pairs a device with that one host. **Add host**: its LAN address plus a code from `mcd host pair` (and the fingerprint, to be sure), or run `mcd` on the host and choose *Add this computer to a relay*. The relay pairs with it once, checks it every minute, shows OS, memory, disks and uptime, **makes pairing codes on the host for you**, and lists and removes the devices paired with that host |
+| Devices & codes | client apps signed in to the relay; remove one to cut it off. **New pairing code** lets a client join without typing a password |
+| Users | add users, set or reset passwords, make admins, switch accounts off, reset someone's 2FA, tick which hosts each user can open and **which host accounts** their devices may act as there (e.g. `tomas`, or `tomas,root`; empty = the host's default account, admins = any) |
+| Activity | sign-ins (and failed ones), devices added, codes made, changes |
+| Account & security | change password, **two-factor (TOTP) with QR code and recovery codes**, web sessions, sign out everywhere |
+
+
+Users signed in from the app see only the hosts ticked for them. Each host is paired **end to end** through the
+relay, so the relay never holds a client's key for a host and cannot read the traffic.
+
+Locked out? `docker exec -it mcd-relay python -m app.cli reset-password NAME` (also `disable-2fa NAME`,
+`make-admin NAME`, `list-users`).
+
+## Accounts: who you are on the host
 
 Hosting runs as root, and each device **acts as an account** on the host, like logging in as that user: files,
 the terminal, trash, processes and permissions are that account's.
@@ -118,72 +169,22 @@ the terminal, trash, processes and permissions are that account's.
 * Docker needs root, sudo or the docker group; installing software, starting services and the full journal need an
   administrator. Other accounts only see and end their own processes.
 
-### Updates
 
-Desktops install new releases by themselves (servers only when you turn it on): `mcd update` checks and installs,
-`mcd update --auto on|off` switches automatic installs, and *Settings → This app → Updates* does the same in the app.
-Releases come from GitHub (`latest.json` on the newest release); how it works and how other platforms plug in is in
-[docs/UPDATES.md](docs/UPDATES.md).
+## Server commands
 
-### Using the app
-
-* **Background / tray:** closing windows keeps it in the system tray (Plasma's tray). Settings has
-  *Start in the tray when I log in*.
-* **Resolution:** the desktop size is the app's choice: *Follow window*, *Full screen* or a fixed size like
-  1920 × 1080, per host from the menu at the top right, or as the default in Settings. Scale (100–200 %) applies at start.
-* **Several hosts:** each saved host opens in its own desktop window; the tray menu lists them all.
-* **Sync:** the host snapshot refreshes every 30 s (configurable); open apps refresh themselves. The last state is
-  cached in `~/.cache/mcd`, so a desktop opens instantly and stays browsable while a host is offline.
-
-## 3. The relay: reach hosts from anywhere, with users, passwords and two-factor
-
-The relay is a Docker container on the same network as your hosts, with a web dashboard in the style of the
-mbrowser server. It holds accounts, devices and hosts, and pipes connections from client apps to hosts.
-
-Nothing is built on your server: GitHub Actions builds the image `ghcr.io/flesheatingbug/mcd-relay` for amd64 and
-arm64 whenever `relay/` changes on main, tagged `latest` and with the relay's version (e.g. `0.4.0`).
-
-**Portainer stack that updates itself from GitHub:** *Stacks → Add stack → Repository*, repository
-`https://github.com/flesheatingbug/mcd`, reference `refs/heads/main`, compose path `relay/stack.yaml`. Turn on
-*GitOps updates* (polling, e.g. every hour) with *Re-pull image* and *Force redeployment*, so Portainer pulls the
-newest image by itself. Set PUID/PGID, TZ, CONFIG_PATH (the data folder) and, ideally, `TUNNEL_ALLOW` (your LAN,
-e.g. `192.168.1.0/24`) as the stack's *Environment variables*; [`relay/stack.yaml`](relay/stack.yaml) lists them all.
-
-**Any other stack tool (Dockhand, Dockge) or plain Compose:** paste `relay/stack.yaml` into a new stack, or in the
-repo `cd relay && docker compose up -d`. Update with `docker compose pull && docker compose up -d` (or the tool's
-*pull and redeploy*). The dashboard shows when a newer relay is out (Overview, and under your name).
-For Nginx Proxy Manager on a shared network, the comments in the stack file say what to change.
-
-Open `http://<docker-host>:7421` and create the administrator. Put it behind Nginx Proxy Manager for https
-(**Websockets support on**, no Access List), like the mbrowser server.
-
-| Dashboard page | What you do there |
+| Command | Does |
 |---|---|
-| Overview | hosts online, devices, users, open connections, recent activity, **Connect a device** (also in the sidebar on every page): a QR code that signs a phone (scan) or computer (paste the link) in to the relay |
-| Hosts | **QR code** on each host: pairs a device with that one host. **Add host**: its LAN address plus a code from `mcd host pair` (and the fingerprint, to be sure), or run `mcd` on the host and choose *Add this computer to a relay*. The relay pairs with it once, checks it every minute, shows OS, memory, disks and uptime, **makes pairing codes on the host for you**, and lists and removes the devices paired with that host |
-| Devices & codes | client apps signed in to the relay; remove one to cut it off. **New pairing code** lets a client join without typing a password |
-| Users | add users, set or reset passwords, make admins, switch accounts off, reset someone's 2FA, tick which hosts each user can open and **which host accounts** their devices may act as there (e.g. `tomas`, or `tomas,root`; empty = the host's default account, admins = any) |
-| Activity | sign-ins (and failed ones), devices added, codes made, changes |
-| Account & security | change password, **two-factor (TOTP) with QR code and recovery codes**, web sessions, sign out everywhere |
+| `mcd` / `mcd menu` | the terminal menu |
+| `mcd host pair` | a QR code, one-time code and fingerprint (`--as tomas` or `--no-root` limits what the device may act as) |
+| `mcd host clients` / `allow <id> tomas,root` / `revoke <id>` | list paired devices, change their accounts, remove one |
+| `mcd hosting on\|off\|status` | turn hosting on or off |
+| `mcd update` / `mcd update --auto on\|off` | install the newest release now / automatically |
+| `journalctl -u mcd-host -f` | the log |
+| `sudo /opt/mcd/uninstall.sh` | remove it (`--purge` also deletes keys and pairings) |
 
-**In the client:** *Add Host… → From a relay (sign in)*, type the relay address and sign in with your user name and
-password (it asks for the authenticator code when 2FA is on), or use a pairing code from *Devices & codes*. Tick the
-hosts you want and **Add selected**: the client gets a one-time code from the relay and pairs with each host
-**end to end** through the tunnel, so the relay never holds the client's key for a host and cannot read the traffic.
-
-Security notes: passwords are salted scrypt hashes; sessions are HttpOnly SameSite=Strict cookies with a CSRF token;
-sign-ins are rate limited; a user only reaches the hosts ticked for them (admins reach all); the relay only connects to
-private addresses (narrow it with `TUNNEL_ALLOW`). Locked out? `docker compose exec mcd-relay python -m app.cli
-reset-password NAME` (also `disable-2fa NAME`, `make-admin NAME`, `list-users`).
-
-Updating a host that was installed before the relay existed: `cd mcd && git pull && cd host && sudo ./install.sh`
-(the relay needs mcd-host 0.2.0 to make pairing codes).
-
-## 4. Client password
-
-*Settings → This computer → Password* sets a password the client asks for when it starts, and optionally after
-5–60 idle minutes (windows hide until you unlock from the tray). The tray menu has **Lock now**. Forgot it?
-Delete `~/.config/mcd` and pair your hosts again.
+Installer options: `--user NAME` (the account devices act as by default), `--port 7420`, `--no-hosting`,
+`--auto-update yes|no`. Re-run it to update; pairings and settings are kept. Installing from a git clone
+(`git clone https://github.com/flesheatingbug/mcd && cd mcd && sudo ./install.sh`) works too.
 
 ## The drawn desktop
 
@@ -226,17 +227,23 @@ Copy and paste uses your computer's normal clipboard, so it works between hosts,
 * Each client gets its own token (stored hashed on the host); remove one with `mcd-host revoke` or Settings → Paired Devices.
 * A paired client can do what the agent's user can do. Keep port 7420 on your LAN (or behind the relay), not open to the internet.
 
-## Android
+## For developers
 
-[`android/`](android): a Kotlin app that draws the same desktops on a phone. Scan a QR code from the relay to sign the
-phone in or pair a host, or scan the QR code another app shows (*Add Host → From a relay → Show a QR code*) to let
-that device into the relay. It has a Quick Settings tile for background sync. See [android/README.md](android/README.md).
+| Folder | What |
+|---|---|
+| [`src/mcd_host`](src/mcd_host) | the host side: Python 3 standard library only, HTTPS on port 7420, the `mcd-host` systemd service, the terminal menu |
+| [`src/mcd_client`](src/mcd_client) | the app: PySide6 (Qt 6) with a tray icon; draws the host's desktop |
+| [`src/mcd`](src/mcd) | the `mcd` command |
+| [`relay/`](relay) | the Docker relay: dashboard and tunnel |
+| [`appimage/`](appimage), [`windows/`](windows), [`android/`](android) | packaging for each platform |
 
-## Not done yet
+Releases: raise `__version__` in `src/mcd_host/__init__.py` and merge to main; GitHub Actions builds every platform
+and publishes the release. How updates work: [docs/UPDATES.md](docs/UPDATES.md).
 
-KDE Plasma host look and a Plasma-style shell (next phase), hosting a Windows computer, folder uploads, pushed live events (apps poll for now), opening a host app's web UI through the relay.
+Not done yet: a KDE Plasma host look, hosting a Windows computer, pushed live events (apps poll for now), opening a
+host app's web UI through the relay.
 
-## Protocol (v1)
+### Protocol (v1)
 
 HTTPS + JSON, `Authorization: Bearer <token>`. `GET /api/info`, `/api/fs/{places,list,stat,read}`, `PUT /api/fs/write`,
 `POST /api/fs/{mkdir,rename,copy,trash,delete}`, `/api/docker/{containers,images,logs,inspect}` + `POST action`,
