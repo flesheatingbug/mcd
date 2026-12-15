@@ -1,15 +1,21 @@
-"""Updates for the Windows app, from GitHub releases (see docs/UPDATES.md).
+"""Updates for the packaged apps that update themselves: the Windows app and the Linux AppImage
+(from GitHub releases, see docs/UPDATES.md). A Linux install made with install.sh updates through
+updates.py instead (root installs it).
 
-Checks latest.json at start and every 6 hours. With automatic updates on (the default) a newer installer is
+Checks latest.json at start and every 6 hours. With automatic updates on (the default) the newer build is
 downloaded and its SHA-256 checked in the background, then the app asks before restarting to install it.
-Installing quits the app and runs the Inno Setup installer silently; the installer starts the app again in the tray.
+Windows: installing quits the app and runs the Inno Setup installer silently; the installer starts the app again.
+AppImage: the new .AppImage replaces the old file (same name and folder) and the app starts again in the tray.
 """
 import hashlib
 import json
 import os
 import re
+import stat
 import subprocess
+import sys
 import tempfile
+import urllib.error
 import urllib.request
 
 from PySide6.QtCore import QObject, QTimer, Signal
@@ -21,10 +27,14 @@ REPO = os.environ.get('MCD_UPDATE_REPO', 'flesheatingbug/mcd')
 MANIFEST_URL = os.environ.get('MCD_UPDATE_URL') or 'https://github.com/%s/releases/latest/download/latest.json' % REPO
 CHECK_EVERY_MS = 6 * 3600 * 1000
 DOWNLOAD_DIR = os.path.join(tempfile.gettempdir(), 'MirrorCloneDesktop-update')
+APPIMAGE = sys.platform.startswith('linux') and bool(os.environ.get('APPIMAGE') and os.environ.get('MCD_APPDIR'))
+PLATFORM = 'windows' if osdeps.WINDOWS else 'appimage'
 
 
 def supported():
-    """Only the installed (packaged) Windows app updates itself; a source checkout updates with git."""
+    """Only the packaged apps update themselves (Windows installer, Linux AppImage); a source checkout updates with git."""
+    if APPIMAGE:
+        return True
     return osdeps.WINDOWS and (osdeps.FROZEN or bool(os.environ.get('MCD_UPDATE_URL')))
 
 
@@ -39,20 +49,38 @@ def _get(url, timeout=30):
 
 
 def fetch():
-    """{'version', 'notes', 'file', 'url', 'sha256', 'size'} of the newest Windows build, or None if there is none."""
-    with _get(MANIFEST_URL) as r:
-        m = json.loads(r.read(1 << 20))
-    p = (m.get('platforms') or {}).get('windows')
+    """{'version', 'notes', 'file', 'url', 'sha256', 'size'} of the newest build for this app, or None if there is none."""
+    try:
+        with _get(MANIFEST_URL) as r:
+            m = json.loads(r.read(1 << 20))
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            raise RuntimeError('no release is published on GitHub yet')
+        raise
+    p = (m.get('platforms') or {}).get(PLATFORM)
     if not p or not p.get('url') or not p.get('sha256'):
-        return None   # that release has no Windows build: not an update here
+        return None   # that release has no build for this app: not an update here
     return dict(p, version=m['version'], notes=m.get('notes', ''))
 
 
+def _appimage_new():
+    """Where the next AppImage is downloaded: next to the running one, so replacing it is a rename."""
+    cur = os.environ['APPIMAGE']
+    d = os.path.dirname(cur)
+    if not os.access(d, os.W_OK) or not os.access(cur, os.W_OK):
+        raise RuntimeError('Cannot replace %s (no permission). Use Settings → This app → Add to app menu, which moves '
+                           'the app to ~/Applications, or download the new AppImage from GitHub.' % cur)
+    return os.path.join(d, '.%s.new' % os.path.basename(cur))
+
+
 def download(info):
-    """Downloads the installer to %TEMP% and checks its SHA-256. Returns the local path."""
-    os.makedirs(DOWNLOAD_DIR, exist_ok=True)
-    name = osdeps.safe_filename(os.path.basename(info.get('file') or 'MirrorCloneDesktop-Setup.exe'))
-    dest = os.path.join(DOWNLOAD_DIR, name)
+    """Downloads the new build and checks its SHA-256. Returns the local path."""
+    if APPIMAGE:
+        dest = _appimage_new()
+    else:
+        os.makedirs(DOWNLOAD_DIR, exist_ok=True)
+        name = osdeps.safe_filename(os.path.basename(info.get('file') or 'MirrorCloneDesktop-Setup.exe'))
+        dest = os.path.join(DOWNLOAD_DIR, name)
     want = info['sha256'].lower()
     if os.path.exists(dest) and _sha256(dest) == want:
         return dest
@@ -69,6 +97,8 @@ def download(info):
         os.unlink(tmp)
         raise RuntimeError('The downloaded update did not match its checksum, so it was thrown away.')
     os.replace(tmp, dest)
+    if APPIMAGE:
+        os.chmod(dest, os.stat(dest).st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     return dest
 
 
@@ -82,6 +112,11 @@ def _sha256(path):
 
 def run_installer(path):
     """Starts the installer on its own (it waits for this app to close, then restarts it in the tray)."""
+    if APPIMAGE:
+        cur = os.environ['APPIMAGE']
+        os.replace(path, cur)   # this process keeps running from the old, already mounted image
+        subprocess.Popen(['sh', '-c', 'sleep 2; exec "$0" --background', cur], start_new_session=True, close_fds=True)
+        return
     flags = 0x00000008 | 0x00000200   # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
     subprocess.Popen([path, '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'], creationflags=flags, close_fds=True)
 
@@ -167,7 +202,7 @@ def ask_restart(updater, quit_app, parent=None):
     v = updater.info['version'] if updater.info else ''
     r = QMessageBox.question(parent, 'Update Mirror Clone Desktop',
                              'Version %s is ready to install. The app closes, updates and starts again in the tray '
-                             '(about half a minute).\n\nRestart and update now?' % v,
+                             '(%s).\n\nRestart and update now?' % (v, 'a few seconds' if APPIMAGE else 'about half a minute'),
                              QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
     if r == QMessageBox.Yes:
         updater.install(quit_app)

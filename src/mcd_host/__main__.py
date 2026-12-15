@@ -31,6 +31,7 @@ def main(argv=None):
     p.add_argument('--as', dest='accounts', default=None,
                    help='accounts the device may act as, comma separated (default: the install user and root; "*" = any)')
     p.add_argument('--no-root', action='store_true', help='do not let the device act as root')
+    p.add_argument('--no-qr', action='store_true', help='do not print the QR code')
     sub.add_parser('clients', help='list paired clients')
     al = sub.add_parser('allow', help='set which accounts a paired client may act as')
     al.add_argument('id', type=int)
@@ -66,6 +67,7 @@ def main(argv=None):
         print('Host: %s' % os.uname().nodename)
         print('The client must show this certificate fingerprint:')
         print('  ' + server.fingerprint(cert))
+        show_qr(a, os.environ.get('MCD_LISTEN', '0.0.0.0:7420'), server.fingerprint(cert), code, os.uname().nodename)
     elif a.cmd == 'clients':
         st = Store(os.path.join(a.state_dir, 'mcd-host.db'))
         rows = st.list_clients()
@@ -89,6 +91,23 @@ def main(argv=None):
         ap.print_help()
 
 
+def show_qr(a, listen, fp, code, name):
+    """The same pairing as an mcd://host link and QR code (scan with the Android app, paste in the desktop app)."""
+    if getattr(a, 'no_qr', False):
+        return
+    from . import links, qr
+    addr = links.host_address(listen)
+    link = links.host_link(addr, fp, code, name)
+    print()
+    if sys.stdout.isatty():
+        try:
+            print(qr.terminal(link, color=not os.environ.get('NO_COLOR')))
+        except ValueError:
+            pass
+    print('Scan with the Android app, or paste this link in the desktop app (Add Host → Paste an mcd:// link):')
+    print('  ' + link)
+
+
 def via_control(a):
     from . import control
     from .util import ApiError
@@ -101,6 +120,7 @@ def via_control(a):
             print('Host: %s   listening on %s' % (r['host'], r['listen']))
             print('The client must show this certificate fingerprint:')
             print('  ' + r['fingerprint'])
+            show_qr(a, r['listen'], r['fingerprint'], r['code'], r['host'])
         elif a.cmd == 'clients':
             rows = control.call('clients')['clients']
             if not rows:

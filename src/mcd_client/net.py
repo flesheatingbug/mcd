@@ -449,7 +449,26 @@ def _relay_call(url, method, path, body=None, token=None, timeout=20):
         err.need_totp = bool(j.get('needTotp'))
         raise err
     except (OSError, ValueError) as e:
-        raise HostError(0, 'Cannot reach the relay at %s: %s' % (url, getattr(e, 'reason', None) or e))
+        why = getattr(e, 'reason', None) or e
+        if 'WRONG_VERSION_NUMBER' in str(why) or 'wrong version number' in str(why):
+            raise HostError(0, 'The relay at %s does not speak https on that port. Use http://%s (or the https address of '
+                               'your proxy, such as Nginx Proxy Manager).' % (url, url.split('://', 1)[-1]))
+        raise HostError(0, 'Cannot reach the relay at %s: %s' % (url, why))
+
+
+def relay_url(text):
+    """A relay address as typed: keep its scheme; without one, plain http for a LAN address or port 7421, else https."""
+    import ipaddress
+    u = text.strip().rstrip('/')
+    if '://' in u:
+        return u
+    host = u.split('/', 1)[0]
+    name, _, port = host.rpartition(':') if host.count(':') == 1 else (host, '', '')
+    try:
+        private = ipaddress.ip_address(name.strip('[]')).is_private
+    except ValueError:
+        private = name.endswith('.local') or name.endswith('.lan') or '.' not in name
+    return ('http://' if private or port == '7421' else 'https://') + u
 
 
 def relay_login(url, username, password, device, totp='', recovery=''):
@@ -468,6 +487,17 @@ def relay_link_start(url, device, platform='linux'):
 
 def relay_link_poll(url, rid, secret):
     return _relay_call(url, 'POST', '/api/client/link/poll', {'id': rid, 'secret': secret})
+
+
+def relay_link_view(url, token, rid, check):
+    """What a device waiting to join (an mcd://link) says about itself."""
+    from urllib.parse import quote
+    return _relay_call(url, 'GET', '/api/client/link/%s?k=%s' % (quote(rid), quote(check)), token=token)
+
+
+def relay_link_answer(url, token, rid, check, approve):
+    from urllib.parse import quote
+    return _relay_call(url, 'POST', '/api/client/link/%s/approve' % quote(rid), {'k': check, 'approve': bool(approve)}, token=token)
 
 
 def relay_me(url, token):

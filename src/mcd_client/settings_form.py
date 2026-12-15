@@ -73,6 +73,33 @@ class ClientSettingsForm(QWidget):
             self.updates = winupdate.UpdatesRow(winupdate.instance)
             f.addRow('Updates', self.updates)
             f.addRow('', self.updates.auto)
+        from . import appimage
+        if appimage.active():
+            row = QHBoxLayout()
+            self.menu_state = QLabel()
+            self.menu_state.setWordWrap(True)
+            self.menu_btn = QPushButton('Add to app menu')
+            self.menu_btn.clicked.connect(self.integrate)
+            row.addWidget(self.menu_state, 1)
+            row.addWidget(self.menu_btn)
+            f.addRow('App menu', row)
+            self._menu_ui()
+
+    def _menu_ui(self):
+        from . import appimage
+        on = appimage.integrated()
+        self.menu_state.setText(('In the app menu, from %s' if on else 'Running from %s') % appimage.APPIMAGE)
+        self.menu_btn.setText('Update entry' if on else 'Add to app menu')
+
+    def integrate(self):
+        from . import appimage
+        try:
+            path = appimage.integrate()
+        except OSError as e:
+            return QMessageBox.warning(self, 'App menu', str(e))
+        self._menu_ui()
+        QMessageBox.information(self, 'App menu', 'Mirror Clone Desktop is in your app menu. The app lives in %s and '
+                                'updates itself there.' % path)
 
     def _pw_ui(self):
         on = bool(self.cfg.settings.get('lock'))

@@ -44,6 +44,7 @@ class Cfg:
         self.keys = [k.strip() for k in env.get('RELAY_KEYS', '').split(',') if k.strip()]  # optional raw access keys (admin level)
         self.admin_user = env.get('ADMIN_USER', '')
         self.admin_password = env.get('ADMIN_PASSWORD', '')
+        self.update_check = env.get('UPDATE_CHECK', 'true').lower() in ('1', 'true', 'yes')
 
 
 class Ctx:
@@ -119,7 +120,7 @@ def g_state(ctx, req):
     if s:
         u = ctx.store.user(s['user_id'])
         if u and not u['disabled']:
-            out.update(authenticated=True, user=user_view(u), csrf=s['csrf'])
+            out.update(authenticated=True, user=user_view(u), csrf=s['csrf'], latest=LATEST.get('version'))
     return out
 
 
@@ -800,6 +801,38 @@ class Server(ThreadingHTTPServer):
 from . import qrlink  # noqa: E402  (QR pairing routes; imports names defined above)
 
 
+# ---------------------------------------------------------------- is there a newer relay image?
+# The image is rebuilt from main whenever relay/ changes, so main's VERSION is the newest image.
+LATEST = {}
+VERSION_URL = os.environ.get('UPDATE_URL', 'https://raw.githubusercontent.com/flesheatingbug/mcd/main/relay/app/__init__.py')
+
+
+def _vtuple(v):
+    m = re.match(r'^v?(\d+)\.(\d+)\.(\d+)', str(v or ''))
+    return tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
+
+
+def check_latest():
+    import urllib.request
+    try:
+        req = urllib.request.Request(VERSION_URL, headers={'User-Agent': 'mcd-relay/' + VERSION})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            m = re.search(r"VERSION = '([^']+)'", r.read(4096).decode('utf-8', 'replace'))
+        if m:
+            LATEST['version'] = m.group(1) if _vtuple(m.group(1)) > _vtuple(VERSION) else None
+            if LATEST['version']:
+                log.info('relay %s is available (this is %s): pull the new image to update', LATEST['version'], VERSION)
+    except Exception as e:  # noqa: BLE001 - offline is fine, try again later
+        log.debug('update check failed: %s', e)
+
+
+def update_checker():
+    time.sleep(30)
+    while True:
+        check_latest()
+        time.sleep(6 * 3600)
+
+
 def poller(ctx):
     while True:
         for h in ctx.store.hosts():
@@ -829,6 +862,8 @@ def main():
     srv = Server(('0.0.0.0', cfg.port), Handler)
     srv.ctx = ctx
     threading.Thread(target=poller, args=(ctx,), daemon=True).start()
+    if cfg.update_check:
+        threading.Thread(target=update_checker, daemon=True).start()
     log.info('mcd-relay %s on port %d (%s)', VERSION, cfg.port,
              'open the dashboard to create the administrator' if ctx.store.user_count() == 0 else '%d users' % ctx.store.user_count())
     srv.serve_forever()

@@ -57,6 +57,10 @@ class VtTest {
         assertEquals(null, McdLink.parse("https://example.com"))
         assertEquals("10.0.0.2" to 7420, Endpoint("10.0.0.2").hostPort())
         assertEquals("fe80::1" to 99, Endpoint("[fe80::1]:99").hostPort())
+        assertEquals("http://192.168.1.10:7421", RelayApi.normUrl("192.168.1.10:7421"))
+        assertEquals("http://box:7421", RelayApi.normUrl("box:7421"))
+        assertEquals("https://mcd.example.com", RelayApi.normUrl("mcd.example.com/"))
+        assertEquals("http://x.example", RelayApi.normUrl("http://x.example"))
     }
 }
 
@@ -125,6 +129,12 @@ class LiveTest {
         val e = runCatching { bad.get("/api/info") }.exceptionOrNull()
         assertTrue(e is HostException && e.status == 495, "$e")
         c.close()
+    }
+
+    @Test fun httpsToPlainRelay() {
+        if (relayUrl == null) return
+        val e = runCatching { RelayApi(relayUrl.replace("http://", "https://")).me() }.exceptionOrNull()
+        assertTrue(e is RelayApi.RelayException && "does not speak https" in (e.message ?: ""), "$e")
     }
 
     @Test fun approveAnotherClientByQr() {

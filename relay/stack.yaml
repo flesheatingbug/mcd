@@ -1,7 +1,17 @@
 ---
-# mcd relay — stack file for Dockhand, Dockge, Portainer or any Compose tool.
-# Paste this into a new stack (or save it as compose.yaml in your stacks folder).
-# The image is built automatically from the GitHub repo and published to GHCR.
+# mcd relay — stack file for Portainer, Dockhand, Dockge or any Compose tool.
+# The image is built from the GitHub repo by GitHub Actions and published to GHCR; nothing is built on your server.
+#
+# Stack that updates itself from GitHub (Portainer):
+#   Stacks → Add stack → Build method "Repository"
+#     Repository URL:   https://github.com/flesheatingbug/mcd
+#     Reference:        refs/heads/main
+#     Compose path:     relay/stack.yaml
+#     GitOps updates:   on · Mechanism: Polling · Fetch interval: 1h (or 5m)
+#                       Re-pull image: on · Force redeployment: on
+#   Change the settings below with "Environment variables" in Portainer, or copy this file and use the Web editor.
+# Any other tool: paste this file into a new stack. To update: docker compose pull && docker compose up -d
+# The dashboard says when a newer relay is out (Overview, and the version under your name).
 #
 # First run: open http://<your-server>:7421 and create the administrator account
 # (or fill in ADMIN_USER / ADMIN_PASSWORD below).
@@ -15,40 +25,44 @@
 services:
   mcd-relay:
     image: ghcr.io/flesheatingbug/mcd-relay:latest
+    pull_policy: always   # every deploy or redeploy fetches the newest image
     container_name: mcd-relay
     environment:
       # ── file ownership (run `id` on the host to get your numbers) ──
-      - PUID=1000
-      - PGID=1000
-      - TZ=Europe/Dublin
+      - PUID=${PUID:-1000}
+      - PGID=${PGID:-1000}
+      - TZ=${TZ:-Europe/Dublin}
 
       # ── optional: auto-create the first admin account ──
       # Leave blank to create it in the web page on first run instead.
-      - ADMIN_USER=
-      - ADMIN_PASSWORD=
+      - ADMIN_USER=${ADMIN_USER:-}
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
 
       # ── reverse proxy ──
       # true = trust X-Forwarded-For / X-Forwarded-Proto (Nginx Proxy Manager, Traefik, etc.)
       # Behind Nginx Proxy Manager turn on "Websockets support" for the proxy host (the tunnel needs it).
-      - TRUST_PROXY=true
+      - TRUST_PROXY=${TRUST_PROXY:-true}
 
       # ── which hosts the relay may reach ──
       # Strongly recommended: only these networks/addresses (comma separated), e.g. 192.168.1.0/24
       # Empty = any private address, including other containers on this Docker host.
-      - TUNNEL_ALLOW=
+      - TUNNEL_ALLOW=${TUNNEL_ALLOW:-}
 
       # days a dashboard sign-in stays valid
-      - SESSION_DAYS=7
+      - SESSION_DAYS=${SESSION_DAYS:-7}
+
+      # show "a newer relay is available" in the dashboard (asks GitHub every 6 hours)
+      - UPDATE_CHECK=${UPDATE_CHECK:-true}
 
     volumes:
       # Data directory (database). Change to wherever you keep app data, e.g.
       #   /opt/mcd-relay/data:/config
       #   /mnt/storage/appdata/mcd-relay:/config
-      - /opt/mcd-relay/data:/config
+      - ${CONFIG_PATH:-/opt/mcd-relay/data}:/config
 
     ports:
       # host:container — remove this block when using a reverse proxy on a shared Docker network
-      - 7421:7421
+      - ${HTTP_PORT:-7421}:7421
 
     restart: unless-stopped
 

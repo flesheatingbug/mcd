@@ -40,6 +40,16 @@ sudo ./install.sh --headless     # a server with no screen (your Debian server):
 sudo ./install.sh                # a desktop (CachyOS): the app + hosting
 ```
 
+**Desktop app as an AppImage (no install script):** download
+[`MirrorCloneDesktop-x86_64.AppImage`](https://github.com/flesheatingbug/mcd/releases/latest/download/MirrorCloneDesktop-x86_64.AppImage),
+`chmod +x` it and run it. On first start it offers to add itself to the app menu (it moves to `~/Applications`) and
+it updates itself from GitHub releases. To host that computer too, press **Install hosting…** in *Settings → Hosting*
+(asks for your password once).
+
+**On a server, just run `mcd`:** without a screen it opens a menu in the terminal: pair a device with a QR code,
+see and remove paired devices, add this computer to a relay, turn hosting on or off, and updates.
+`mcd menu` opens it anywhere.
+
 Without `--headless`/`--desktop` it picks desktop when the computer boots to a graphical login. Other options:
 `--user NAME` (the account devices act as by default, normally you), `--port 7420`, `--no-hosting`
 (install with hosting off). Everything goes to `/opt/mcd`, the command is `/usr/local/bin/mcd`.
@@ -70,13 +80,16 @@ an optional desktop icon and an optional *Start in the tray when I sign in*. A p
 On the computer you want to open:
 
 ```sh
-mcd host pair                    # one-time code + certificate fingerprint (admins don't need sudo)
+mcd host pair                    # QR code, one-time code and certificate fingerprint (admins don't need sudo)
 mcd host pair --as tomas         # this device may only act as tomas (not root)
+mcd                              # or the terminal menu → 1 Pair a device; it waits and says when the device paired
 ```
 
-On the other computer, in the app: **Add Host… → Directly with a pairing code** → address (e.g. `192.168.1.20`) →
-**Connect** → check the fingerprint matches → type the code. The host's desktop opens. On a desktop you can also
-make codes in **Settings → Hosting → Make a pairing code**.
+It prints a **QR code** (an `mcd://host` link) in the terminal. A phone scans it with the Android app. On another
+computer, in the app: **Add Host… → Paste an mcd:// link** and paste the link printed under the QR code, or
+**Add Host… → Directly with a pairing code** → address (e.g. `192.168.1.20`) → **Connect** → check the fingerprint
+matches → type the code. The host's desktop opens. On a desktop, **Settings → Hosting → Pair a device (QR code)**
+shows the same QR code and link and waits for the device.
 
 Other commands: `mcd host clients`, `mcd host allow <id> tomas,root`, `mcd host revoke <id>`,
 `mcd host fingerprint`, `mcd hosting on|off|status`. Logs: `journalctl -u mcd-host -f`.
@@ -127,28 +140,27 @@ Releases come from GitHub (`latest.json` on the newest release); how it works an
 The relay is a Docker container on the same network as your hosts, with a web dashboard in the style of the
 mbrowser server. It holds accounts, devices and hosts, and pipes connections from client apps to hosts.
 
-**As a stack (Dockhand, Dockge, Portainer, or plain Compose):** paste [`relay/stack.yaml`](relay/stack.yaml) into a new
-stack and deploy it. It uses the image `ghcr.io/flesheatingbug/mcd-relay:latest`. A GitHub Actions workflow builds
-that image for amd64 and arm64 on every push that changes `relay/`. Before deploying, set PUID/PGID, TZ, the data
-folder and, ideally, `TUNNEL_ALLOW` (your LAN, e.g. `192.168.1.0/24`). For Nginx Proxy Manager on a shared network,
-the comments in the file say what to change. If the pull is refused after the first build, make the `mcd-relay`
-package public on GitHub (Packages → mcd-relay → Package settings → Change visibility), or `docker login ghcr.io` first.
+Nothing is built on your server: GitHub Actions builds the image `ghcr.io/flesheatingbug/mcd-relay` for amd64 and
+arm64 whenever `relay/` changes on main, tagged `latest` and with the relay's version (e.g. `0.4.0`).
 
-**Or build it from the repo:**
+**Portainer stack that updates itself from GitHub:** *Stacks → Add stack → Repository*, repository
+`https://github.com/flesheatingbug/mcd`, reference `refs/heads/main`, compose path `relay/stack.yaml`. Turn on
+*GitOps updates* (polling, e.g. every hour) with *Re-pull image* and *Force redeployment*, so Portainer pulls the
+newest image by itself. Set PUID/PGID, TZ, CONFIG_PATH (the data folder) and, ideally, `TUNNEL_ALLOW` (your LAN,
+e.g. `192.168.1.0/24`) as the stack's *Environment variables*; [`relay/stack.yaml`](relay/stack.yaml) lists them all.
 
-```sh
-cd mcd/relay
-cp .env.example .env         # CONFIG_PATH, HTTP_PORT, PUID/PGID, TZ, optional TUNNEL_ALLOW=192.168.1.0/24
-docker compose up -d --build
-```
+**Any other stack tool (Dockhand, Dockge) or plain Compose:** paste `relay/stack.yaml` into a new stack, or in the
+repo `cd relay && docker compose up -d`. Update with `docker compose pull && docker compose up -d` (or the tool's
+*pull and redeploy*). The dashboard shows when a newer relay is out (Overview, and under your name).
+For Nginx Proxy Manager on a shared network, the comments in the stack file say what to change.
 
 Open `http://<docker-host>:7421` and create the administrator. Put it behind Nginx Proxy Manager for https
 (**Websockets support on**, no Access List), like the mbrowser server.
 
 | Dashboard page | What you do there |
 |---|---|
-| Overview | hosts online, devices, users, open connections, recent activity |
-| Hosts | **Add host**: its LAN address plus a code from `mcd host pair` (and the fingerprint, to be sure). The relay pairs with it once, checks it every minute, shows OS, memory, disks and uptime, **makes pairing codes on the host for you**, and lists and removes the devices paired with that host |
+| Overview | hosts online, devices, users, open connections, recent activity, **Connect a device** (also in the sidebar on every page): a QR code that signs a phone (scan) or computer (paste the link) in to the relay |
+| Hosts | **QR code** on each host: pairs a device with that one host. **Add host**: its LAN address plus a code from `mcd host pair` (and the fingerprint, to be sure), or run `mcd` on the host and choose *Add this computer to a relay*. The relay pairs with it once, checks it every minute, shows OS, memory, disks and uptime, **makes pairing codes on the host for you**, and lists and removes the devices paired with that host |
 | Devices & codes | client apps signed in to the relay; remove one to cut it off. **New pairing code** lets a client join without typing a password |
 | Users | add users, set or reset passwords, make admins, switch accounts off, reset someone's 2FA, tick which hosts each user can open and **which host accounts** their devices may act as there (e.g. `tomas`, or `tomas,root`; empty = the host's default account, admins = any) |
 | Activity | sign-ins (and failed ones), devices added, codes made, changes |

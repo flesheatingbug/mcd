@@ -1,7 +1,12 @@
+# mcd relay with plain Docker Compose:  docker compose up -d
+# Update:  docker compose pull && docker compose up -d
+# Settings come from a .env file next to this one (see the names below). For Portainer, use stack.yaml.
+# To build the image from this folder instead of pulling it: docker compose up -d --build
 services:
   mcd-relay:
+    image: ghcr.io/flesheatingbug/mcd-relay:latest
+    pull_policy: always
     build: .
-    image: mcd-relay:latest
     container_name: mcd-relay
     restart: unless-stopped
     ports:
@@ -16,5 +21,6 @@ services:
       - ADMIN_USER=${ADMIN_USER:-}
       - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
       - RELAY_KEYS=${RELAY_KEYS:-}
+      - UPDATE_CHECK=${UPDATE_CHECK:-true}
     volumes:
       - ${CONFIG_PATH:-./config}:/config

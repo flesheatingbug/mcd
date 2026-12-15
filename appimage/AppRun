@@ -1,0 +1,13 @@
+#!/bin/sh
+# Mirror Clone Desktop AppImage: the client app with its own Python and Qt.
+#   ./MirrorCloneDesktop-x86_64.AppImage                open the app
+#   ./MirrorCloneDesktop-x86_64.AppImage --background   start in the tray
+#   ./MirrorCloneDesktop-x86_64.AppImage menu           the terminal menu (also: host ..., hosting ..., update ...)
+HERE="$(dirname "$(readlink -f "$0")")"
+export MCD_APPDIR="$HERE"
+export MCD_CLIENT_EXEC="${APPIMAGE:-$HERE/AppRun}"
+export PYTHONPATH="$HERE/opt/mcd/src"
+export PYTHONNOUSERSITE=1
+unset PYTHONHOME
+[ -f "$HERE/opt/_internal/certs.pem" ] && export SSL_CERT_FILE="${SSL_CERT_FILE:-$HERE/opt/_internal/certs.pem}"
+exec "$HERE/opt/python/bin/python3" -s -m mcd "$@"

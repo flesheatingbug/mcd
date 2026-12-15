@@ -5,10 +5,10 @@ they pick). The app turns it on and off with systemctl and talks to it over its 
 import socket
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtWidgets import (QHBoxLayout, QLabel, QMessageBox, QPushButton, QTableWidgetItem, QVBoxLayout, QWidget,
-                               QCheckBox)
+from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QMessageBox, QPushButton,
+                               QTableWidgetItem, QVBoxLayout, QWidget)
 
-from . import tasks
+from . import appimage, tasks
 
 try:
     from mcd_host import control, service
@@ -61,9 +61,13 @@ class HostingPanel(QWidget):
         self.toggle.clicked.connect(self._toggle)
         row.addWidget(self.toggle)
         row.addStretch(1)
-        self.b_code = QPushButton('Make a pairing code…')
+        self.b_code = QPushButton('Pair a device (QR code)…')
         self.b_code.clicked.connect(self.make_code)
         row.addWidget(self.b_code)
+        self.b_install = QPushButton('Install hosting…')
+        self.b_install.clicked.connect(self.install_hosting)
+        self.b_install.hide()
+        row.addWidget(self.b_install)
         v.addLayout(row)
         v.addWidget(QLabel('<b>Devices that can open this computer</b>'))
         from .apps.common import Table
@@ -93,10 +97,15 @@ class HostingPanel(QWidget):
         self.toggle.blockSignals(False)
         self.b_code.setEnabled(on)
         self.b_remove.setEnabled(on)
+        self.b_install.setVisible(not inst and bool(service) and appimage.bundle_dir() is not None)
         if not inst:
             self.title.setText('Hosting is not installed')
-            self.detail.setText('Install it with <code>sudo ./install.sh</code> from the mcd folder, then other computers '
-                                'can open this one as a desktop.')
+            if self.b_install.isVisible():
+                self.detail.setText('Hosting runs as a small system service (it needs your password once to install). '
+                                    'Then other computers and phones can open this one as a desktop.')
+            else:
+                self.detail.setText('Install it with <code>sudo ./install.sh</code> from the mcd folder, then other computers '
+                                    'can open this one as a desktop.')
         elif on:
             info = st.get('info') or {}
             port = (info.get('listen') or ':7420').rpartition(':')[2]
@@ -143,18 +152,22 @@ class HostingPanel(QWidget):
     def make_code(self):
         def got(r, err):
             if err:
-                QMessageBox.warning(self, 'Pairing code', str(err))
+                QMessageBox.warning(self, 'Pair a device', str(getattr(err, 'message', err)))
                 return
-            port = r['listen'].rpartition(':')[2]
-            addrs = '<br>'.join('<b>%s:%s</b>' % (ip, port) for ip in local_ips()) or 'port ' + port
-            QMessageBox.information(
-                self, 'Pairing code',
-                '<p style="font-size:22px; letter-spacing:3px"><b>%s %s</b></p>'
-                '<p>Valid %d minutes, one use. On the other computer choose <i>Add Host → Directly with a pairing '
-                'code</i> and enter:</p><p>%s</p><p>It may act as: %s</p><p>It must show this fingerprint:<br>'
-                '<code>%s</code></p>' % (r['code'][:3], r['code'][3:], r['minutes'], addrs,
-                                         r['accounts'].replace('*', 'any account'), r['fingerprint']))
+            PairQrDialog(r, self).exec()
+            self._load_devices()
         tasks.run(lambda: control.call('pair'), got, self)
+
+    def install_hosting(self):
+        self.b_install.setEnabled(False)
+        self.title.setText('Installing hosting…')
+
+        def done(msg, err):
+            self.b_install.setEnabled(True)
+            if err:
+                QMessageBox.warning(self, 'Install hosting', str(getattr(err, 'message', err)))
+            self.refresh()
+        tasks.run(appimage.install_hosting, done, self)
 
     def remove_device(self):
         row = self.devices.currentRow()
@@ -165,6 +178,51 @@ class HostingPanel(QWidget):
                 != QMessageBox.Yes:
             return
         tasks.run(lambda: control.call('revoke', id=it.data(Qt.UserRole)), lambda r, e: self._load_devices(), self)
+
+
+class PairQrDialog(QDialog):
+    """The pairing code as a QR code (an mcd://host link, the same one the Android app scans), waiting for the device."""
+
+    def __init__(self, r, parent=None):
+        super().__init__(parent)
+        from mcd_host import links
+        from .linkdialog import qr_block
+        self.setWindowTitle('Pair a device with this computer')
+        self.setMinimumWidth(460)
+        v = QVBoxLayout(self)
+        addr = links.host_address(r['listen'])
+        link = links.host_link(addr, r['fingerprint'], r['code'], r['host'])
+        qr_block(link, v, 'Scan with the Android app (Scan QR code). On a computer: Add Host → Paste an mcd:// link.')
+        info = QLabel('<p>Or type it in: address <b>%s</b>, code <b style="font-size:16pt; letter-spacing:2px">%s %s</b><br>'
+                      'One use, %d minutes. It may act as: %s<br>Certificate fingerprint:<br><tt>%s</tt></p>'
+                      % (addr, r['code'][:3], r['code'][3:], r['minutes'], r['accounts'].replace('*', 'any account'), r['fingerprint']))
+        info.setWordWrap(True)
+        info.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        v.addWidget(info)
+        self.status = QLabel('Waiting for the device…')
+        self.status.setStyleSheet('color: gray')
+        v.addWidget(self.status)
+        bb = QDialogButtonBox(QDialogButtonBox.Close)
+        bb.rejected.connect(self.reject)
+        v.addWidget(bb)
+        self.before = None
+        self.timer = QTimer(self, interval=2000, timeout=self._poll)
+        self.timer.start()
+        self._poll()
+
+    def _poll(self):
+        def got(res, err):
+            if err or not res:
+                return
+            ids = {c['id']: c['name'] for c in res.get('clients', [])}
+            if self.before is None:
+                self.before = set(ids)
+                return
+            new = [n for i, n in ids.items() if i not in self.before]
+            if new:
+                self.timer.stop()
+                self.status.setText('<b style="color:#26a269">Paired: %s</b>' % ', '.join(new))
+        tasks.run(lambda: control.call('clients'), got, self)
 
 
 def set_hosting(on, parent, done=None):

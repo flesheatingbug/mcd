@@ -2,4 +2,4 @@
 try:
     from mcd_host import __version__  # one program: the client and the host share a version
 except ImportError:  # pragma: no cover - client copied on its own
-    __version__ = '0.3.0'
+    __version__ = '0.4.0'

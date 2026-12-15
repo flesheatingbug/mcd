@@ -63,7 +63,7 @@ def launch_command():
     """How to start this client again (for autostart)."""
     exe = os.environ.get('MCD_CLIENT_EXEC')
     if exe:
-        return '"%s"' % exe if WINDOWS else exe
+        return '"%s"' % exe if WINDOWS or ' ' in exe else exe
     if FROZEN:
         return '"%s"' % sys.executable
     py = sys.executable
