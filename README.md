@@ -70,7 +70,7 @@ sudo ./install.sh --headless
 Then just type **`mcd`**. It opens a menu in the terminal:
 
 ```
-Mirror Clone Desktop 0.4.1  ·  fileserver
+Mirror Clone Desktop 0.5.0  ·  fileserver
   Hosting: on at 192.168.1.20:7420, 1 paired device(s)
 
   1  Pair a device (QR code)
@@ -125,7 +125,27 @@ updates every few hours and asks before restarting into the new version.
 
 The installer needs no admin rights (you can pick *all users*) and offers a desktop icon and *Start in the tray when
 I sign in*. Windows 11 hides tray icons under the up arrow by the clock; drag the icon onto the taskbar to keep it
-visible. Hosting a Windows computer is not supported yet.
+visible.
+
+**Open a Windows PC from your other devices.** On the PC:
+
+1. Open *Settings → Hosting* in the app (or *Host this computer* in the tray menu) and tick **Host this computer**.
+2. Windows asks for administrator approval once. It is for a background task that starts with the PC, also before
+   you sign in, and a firewall rule for port 7420 that only lets private networks in.
+3. Press **Pair a device (QR code)…** and scan it with the phone, or paste the link in another computer's app. For
+   the relay, use the PC's address and a pairing code under *Hosts → Add host*.
+
+<p align="center"><img src="docs/screenshots/windows-host.png" width="720" alt="A Windows PC drawn by the app"></p>
+
+Your other devices then draw a Windows 11 style desktop with File Explorer, PowerShell, Task Manager, Services, Apps
+(winget), Notepad and, with Docker Desktop, Containers. A few things work differently from a Linux host:
+
+* Devices use the PC **as you**, the account that turned hosting on. There is no switching between accounts.
+* Services, other accounts' processes and programs installed for everyone need **Allow administrator tasks from paired
+  devices** (off by default). With it on, paired devices, and programs running as you on the PC, can change
+  anything without Windows asking.
+* The PC has to be on and awake. Set *Settings → System → Power* to never sleep if you want to reach it any time.
+* Hosting is updated together with the app on the PC, so when the app updates itself there.
 
 ### Android
 
@@ -188,7 +208,8 @@ Installer options: `--user NAME` (the account devices act as by default), `--por
 
 ## The drawn desktop
 
-The host's `/etc/os-release` picks the look. A Debian server gets a GNOME-style desktop (Debian's default):
+A Windows PC gets a Windows 11 style desktop: a taskbar, a Start menu and title bars. On Linux the host's
+`/etc/os-release` picks the look. A Debian server gets a GNOME-style desktop (Debian's default):
 top bar with *Activities*, the host's clock and status, an Activities overview with search, app grid and dash,
 and windows with header bars. Apps:
 
@@ -231,7 +252,7 @@ Copy and paste uses your computer's normal clipboard, so it works between hosts,
 
 | Folder | What |
 |---|---|
-| [`src/mcd_host`](src/mcd_host) | the host side: Python 3 standard library only, HTTPS on port 7420, the `mcd-host` systemd service, the terminal menu |
+| [`src/mcd_host`](src/mcd_host) | the host side: HTTPS on port 7420, the `mcd-host` systemd service, the terminal menu; Python 3 standard library only on Linux. `win/` is the Windows version (psutil, cryptography), picked in `osapi.py` |
 | [`src/mcd_client`](src/mcd_client) | the app: PySide6 (Qt 6) with a tray icon; draws the host's desktop |
 | [`src/mcd`](src/mcd) | the `mcd` command |
 | [`relay/`](relay) | the Docker relay: dashboard and tunnel |
@@ -240,10 +261,13 @@ Copy and paste uses your computer's normal clipboard, so it works between hosts,
 Releases: raise `__version__` in `src/mcd_host/__init__.py` and merge to main; GitHub Actions builds every platform
 and publishes the release. How updates work: [docs/UPDATES.md](docs/UPDATES.md).
 
-Not done yet: a KDE Plasma host look, hosting a Windows computer, pushed live events (apps poll for now), opening a
+Not done yet: a KDE Plasma host look, managing Windows accounts from another device, pushed live events (apps poll for now), opening a
 host app's web UI through the relay.
 
 ### Protocol (v1)
+
+Paths always use `/`. A Windows host shows `C:\Users\Tomas` as `/C:/Users/Tomas`, a network share as `//server/share`,
+and its drives as the folder `/`.
 
 HTTPS + JSON, `Authorization: Bearer <token>`. `GET /api/info`, `/api/fs/{places,list,stat,read}`, `PUT /api/fs/write`,
 `POST /api/fs/{mkdir,rename,copy,trash,delete}`, `/api/docker/{containers,images,logs,inspect}` + `POST action`,

@@ -3,9 +3,11 @@
   python tests/windows_host.py "C:\\...\\MirrorCloneDesktop.exe" [--keep] [--check]
 
 Needs an administrator prompt, and changes this PC (a scheduled task, a firewall rule), so it is meant for the
-throwaway machines GitHub Actions gives us. --check only looks whether hosting still answers; --keep leaves it on."""
+throwaway machines GitHub Actions gives us. --check only looks whether hosting still answers; --keep leaves it on.
+--limited hosts as a new ordinary account that is not signed in, to see what works without administrator rights."""
 import json
 import os
+import secrets
 import subprocess
 import sys
 import time
@@ -154,7 +156,9 @@ def main():
     t0 = time.time()
     pk = api.get('/api/packages/installed')
     print('packages: %s, %d in %.1f s, %s' % (pk['manager'], len(pk['packages']), time.time() - t0, pk['packages'][:6]))
-    check('installed programs', len(pk['packages']) > 5)
+    cut = [p['name'] for p in pk['packages'] if '…' in p['name']]
+    print('%d ids cut short: %s' % (len(cut), cut[:3]))
+    check('installed programs', len(pk['packages']) > 5 and '\ufffd' not in json.dumps(pk, ensure_ascii=False))
     if pk['manager'] == 'winget':
         up = api.get('/api/packages/upgradable')['packages']
         print('updates:', up[:4])
@@ -192,6 +196,38 @@ def main():
         hosting('remove')
 
 
-main()
+def limited():
+    folder = os.path.join(os.environ.get('SystemDrive', 'C:') + os.sep, 'mcd-limited')
+    pw = 'Aa1!' + secrets.token_hex(8)
+    subprocess.run(['net', 'user', 'mcdtest', pw, '/add'], check=True, stdout=subprocess.DEVNULL)
+    sid = subprocess.run(['powershell', '-NoProfile', '-Command', '(Get-LocalUser mcdtest).SID.Value'], capture_output=True, text=True).stdout.strip()
+    os.makedirs(folder)
+    subprocess.run(['icacls', folder, '/grant', 'mcdtest:(OI)(CI)F'], check=True, stdout=subprocess.DEVNULL)
+    hosting('_install', '--sid', sid, '--folder', folder)
+    r = json.load(open(os.path.join(folder, 'install-result.json'), encoding='utf-8'))
+    log = os.path.join(folder, 'host.log')
+    if not check('an ordinary account can host', not r.get('error'), r):
+        print(open(log).read() if os.path.exists(log) else 'no log')
+        print(subprocess.run(['schtasks', '/Query', '/TN', 'MirrorCloneDesktopHost-' + sid, '/V', '/FO', 'LIST'], capture_output=True, text=True).stdout)
+        return
+    code = control.call('pair', state_dir=folder)
+    fp, _ = net.probe('127.0.0.1:7420')
+    api = net.Host(net.Endpoint(net.pair('127.0.0.1:7420', fp, code['code'], 'CI device')))
+    i = api.get('/api/info')
+    print(i['account'], i['home'], i['features'])
+    check('it runs as that account, without administrator rights', i['account']['current'] == 'mcdtest' and not i['account']['admin'])
+    check('its own home', i['home'].endswith('/mcdtest') and bool(api.get('/api/fs/list', path=i['home'])['entries']), i['home'])
+    refused("someone else's files", 403, lambda: api.get('/api/fs/list', path='/C:/Users/' + os.environ['USERNAME']))
+    refused('restarting a service', 403, lambda: api.post('/api/services/action', {'name': 'Spooler', 'action': 'restart'}))
+    refused("ending someone else's process", 403, lambda: api.post('/api/processes/signal', {'pid': os.getpid(), 'signal': 'term'}))
+    check('lists still work', len(api.get('/api/services')['services']) > 50 and len(api.get('/api/processes')['processes']) > 20)
+    pk = api.get('/api/packages/installed')
+    check('installed programs', len(pk['packages']) > 5, '%s %d' % (pk['manager'], len(pk['packages'])))
+    terminal(api)
+    control.call('shutdown', state_dir=folder)
+    hosting('_remove', '--sid', sid)
+
+
+limited() if '--limited' in sys.argv else main()
 if failed:
     sys.exit('failed: ' + ', '.join(failed))

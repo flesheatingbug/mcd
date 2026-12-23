@@ -74,6 +74,8 @@ Linux updates are installed by root:
 * **Installing.** The app starts the installer with `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART` and quits. The
   installer upgrades in place (same install mode as before) and starts the app again with `--background`.
   A silent install given `/nolaunch=1` does not start the app (CI uses this).
+* **Hosting.** The hosting task runs the same exe, so the installer first runs `hosting pause` (the host stops and
+  frees its files) and at the end `hosting resume`. The uninstaller runs `hosting remove`.
 * **Release files.** The `windows` job in `release.yml` uploads `MirrorCloneDesktop-<version>-Setup.exe` (the
   manifest's `file`) and a portable zip (`portable` in the manifest).
 
