@@ -211,6 +211,7 @@ def limited():
         print(open(log).read() if os.path.exists(log) else 'no log')
         print(subprocess.run(['schtasks', '/Query', '/TN', 'MirrorCloneDesktopHost-' + sid, '/V', '/FO', 'LIST'], capture_output=True, text=True).stdout)
         return
+    check('also while signed out', r['logon'] == 'S4U' and r['granted'], r)
     code = control.call('pair', state_dir=folder)
     fp, _ = net.probe('127.0.0.1:7420')
     api = net.Host(net.Endpoint(net.pair('127.0.0.1:7420', fp, code['code'], 'CI device')))
@@ -226,7 +227,11 @@ def limited():
     check('installed programs', len(pk['packages']) > 5, '%s %d' % (pk['manager'], len(pk['packages'])))
     terminal(api)
     control.call('shutdown', state_dir=folder)
-    hosting('_remove', '--sid', sid)
+    hosting('_remove', '--sid', sid, '--ungrant')
+    rights = os.path.join(folder, 'rights.inf')
+    subprocess.run(['secedit', '/export', '/areas', 'USER_RIGHTS', '/cfg', rights], stdout=subprocess.DEVNULL)
+    batch = [x for x in open(rights, encoding='utf-16') if 'SeBatchLogonRight' in x]
+    check('the right is taken back', bool(batch) and sid not in batch[0] and 'mcdtest' not in batch[0], batch)
 
 
 limited() if '--limited' in sys.argv else main()
