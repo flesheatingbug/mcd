@@ -158,6 +158,7 @@ def main():
     print('packages: %s, %d in %.1f s, %s' % (pk['manager'], len(pk['packages']), time.time() - t0, pk['packages'][:6]))
     cut = [p['name'] for p in pk['packages'] if '…' in p['name']]
     print('%d ids cut short: %s' % (len(cut), cut[:3]))
+    check('program ids are whole', not any(c.startswith('ARP') for c in cut), cut)
     check('installed programs', len(pk['packages']) > 5 and '\ufffd' not in json.dumps(pk, ensure_ascii=False))
     if pk['manager'] == 'winget':
         up = api.get('/api/packages/upgradable')['packages']
@@ -198,7 +199,7 @@ def main():
 
 def limited():
     folder = os.path.join(os.environ.get('SystemDrive', 'C:') + os.sep, 'mcd-limited')
-    pw = 'Aa1!' + secrets.token_hex(8)
+    pw = 'Aa1!' + secrets.token_hex(4)   # net user stops to ask when it is over 14 long
     subprocess.run(['net', 'user', 'mcdtest', pw, '/add'], check=True, stdout=subprocess.DEVNULL)
     sid = subprocess.run(['powershell', '-NoProfile', '-Command', '(Get-LocalUser mcdtest).SID.Value'], capture_output=True, text=True).stdout.strip()
     os.makedirs(folder)

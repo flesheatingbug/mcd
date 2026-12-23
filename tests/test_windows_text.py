@@ -47,6 +47,12 @@ class Winget(unittest.TestCase):
         rows = packages.parse(self.TABLE)
         self.assertEqual([r[:4] for r in rows], [['Git', 'Git.Git', '2.47.0', '2.48.1'], ['Tool With A Name', 'ARP\\Machine\\X64\\{A-1}', '1.0', '']])
 
+    def test_shortened(self):
+        ids = ['ARP\\Machine\\X64\\{6F320B93-1}', 'ARP\\Machine\\X64\\{6F320B93-2}', 'ARP\\Machine\\X64\\Mozilla']
+        self.assertEqual(packages.complete('ARP\\Machine\\X64\\Moz…', ids), ids[2])
+        for same in ('ARP\\Machine\\X64\\{6F…', 'Git.Git', 'x…'):
+            self.assertEqual(packages.complete(same, ids), same)
+
     def test_progress_is_dropped(self):
         self.assertEqual([packages._job_line(x) for x in ('  ██████▒▒▒  5 MB / 9 MB\n', '   - \n', 'Successfully installed\n')],
                          ['', '', 'Successfully installed\n'])

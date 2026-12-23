@@ -73,10 +73,12 @@ def _winget(*args, timeout=90):
 
 
 def _registry():
+    """[{'id' (as winget names it), 'name', 'version', 'size', 'publisher'}] of the programs in Settings, Apps."""
     import winreg
-    seen = {}
-    for root, view in ((winreg.HKEY_LOCAL_MACHINE, winreg.KEY_WOW64_64KEY), (winreg.HKEY_LOCAL_MACHINE, winreg.KEY_WOW64_32KEY),
-                       (winreg.HKEY_CURRENT_USER, 0)):
+    out = []
+    for root, view, prefix in ((winreg.HKEY_LOCAL_MACHINE, winreg.KEY_WOW64_64KEY, 'ARP\\Machine\\X64\\'),
+                               (winreg.HKEY_LOCAL_MACHINE, winreg.KEY_WOW64_32KEY, 'ARP\\Machine\\X86\\'),
+                               (winreg.HKEY_CURRENT_USER, 0, 'ARP\\User\\X64\\')):
         try:
             base = winreg.OpenKey(root, _UNINSTALL, 0, winreg.KEY_READ | view)
         except OSError:
@@ -84,7 +86,8 @@ def _registry():
         with base:
             for i in range(winreg.QueryInfoKey(base)[0]):
                 try:
-                    with winreg.OpenKey(base, winreg.EnumKey(base, i)) as k:
+                    key = winreg.EnumKey(base, i)
+                    with winreg.OpenKey(base, key) as k:
                         v = {}
                         for n in ('DisplayName', 'DisplayVersion', 'EstimatedSize', 'Publisher', 'SystemComponent', 'ParentKeyName'):
                             try:
@@ -95,9 +98,17 @@ def _registry():
                     continue
                 if v.get('DisplayName') and not v.get('SystemComponent') and not v.get('ParentKeyName'):
                     size = v.get('EstimatedSize')
-                    seen[str(v['DisplayName']).strip()] = (str(v.get('DisplayVersion', '')), size * 1024 if isinstance(size, int) else 0,
-                                                           str(v.get('Publisher', '')))
-    return seen
+                    out.append({'id': prefix + key, 'name': str(v['DisplayName']).strip(), 'version': str(v.get('DisplayVersion', '')),
+                                'size': size * 1024 if isinstance(size, int) else 0, 'publisher': str(v.get('Publisher', ''))})
+    return out
+
+
+def complete(cut, wholes):
+    """winget shortens long cells with an ellipsis. The one whole value that starts the same, or the cell as it is."""
+    if not cut.endswith('…'):
+        return cut
+    found = {w for w in wholes if w.startswith(cut[:-1])}
+    return found.pop() if len(found) == 1 else cut
 
 
 def installed():
@@ -105,10 +116,12 @@ def installed():
     out = []
     if shutil.which('winget'):
         for r in parse(_winget('list')[1]):
-            _, size, publisher = reg.get(r[0], ('', 0, ''))
-            out.append({'name': r[1], 'version': r[2], 'size': size, 'summary': r[0] + (' (%s)' % publisher if publisher else '')})
+            pid, shown = complete(r[1], [p['id'] for p in reg]), complete(r[0], [p['name'] for p in reg])
+            p = next((p for p in reg if p['id'] == pid or p['name'] == shown), {'size': 0, 'publisher': ''})
+            out.append({'name': pid, 'version': r[2], 'size': p['size'],
+                        'summary': shown + (' (%s)' % p['publisher'] if p['publisher'] else '')})
     if not out:
-        out = [{'name': n, 'version': v, 'size': s, 'summary': p} for n, (v, s, p) in sorted(reg.items(), key=lambda x: x[0].lower())]
+        out = [{'name': p['name'], 'version': p['version'], 'size': p['size'], 'summary': p['publisher']} for p in sorted(reg, key=lambda p: p['name'].lower())]
     return {'manager': manager(), 'packages': out}
 
 
@@ -129,7 +142,8 @@ def act(action, names=()):
     exe = _need()
     names = [n for n in names if isinstance(n, str)]
     if any(not PKG.match(n) for n in names):
-        raise ApiError(400, 'Not a valid package id.')
+        raise ApiError(400, 'winget did not give the whole id of that program. Use Settings, Apps on the PC.' if any('…' in n for n in names)
+                       else 'Not a valid package id.')
     agree = ['--accept-package-agreements']
     if action == 'refresh':
         cmds = [[exe, 'source', 'update', '--disable-interactivity']]
