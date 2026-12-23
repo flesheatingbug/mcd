@@ -219,6 +219,26 @@ def start_as(user, password, args, folder):
     return pi.pid
 
 
+def others_process(api, pw, folder):
+    """An administrator's process from a sign-in of its own must be safe. (One from this script's sign-in is not a fair test:
+    start_as puts this sign-in's id in the host's token too, and Windows lets a sign-in end its own processes.)"""
+    ps = lambda c: subprocess.run(['powershell', '-NoProfile', '-Command', c], capture_output=True, text=True, errors='replace')  # noqa: E731
+    out = os.path.join(folder, 'logon.txt')
+    start_as('mcdtest', pw, ['cmd.exe', '/c', 'whoami /groups > "%s"' % out], folder)
+    time.sleep(3)
+    print('sign-in id here:', subprocess.run(['whoami', '/logonid'], capture_output=True, text=True).stdout.strip())
+    print('sign-in ids of a program started like the host:', [x[x.index('S-1-5-5-'):].split()[0]
+                                                              for x in open(out, errors='replace') if 'S-1-5-5-' in x])
+    r = ps("Register-ScheduledTask mcd-victim -Force -Action (New-ScheduledTaskAction -Execute ping.exe -Argument '-n 600 127.0.0.1') "
+           "-Principal (New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType S4U -RunLevel Highest) | Out-Null; "
+           "Start-ScheduledTask mcd-victim; Start-Sleep 3; (Get-Process ping).Id")
+    pid = r.stdout.split()
+    if check('an administrator process to try', len(pid) == 1, r.stdout + r.stderr):
+        refused("ending someone else's process", 403, lambda: api.post('/api/processes/signal', {'pid': int(pid[0]), 'signal': 'term'}))
+        check('it still runs', ps('(Get-Process ping).Id').stdout.split() == pid)
+    ps('Stop-ScheduledTask mcd-victim; Unregister-ScheduledTask mcd-victim -Confirm:$false')
+
+
 def limited():
     folder = os.path.join(os.environ.get('SystemDrive', 'C:') + os.sep, 'mcd-limited')
     pw = 'Aa1!' + secrets.token_hex(4)   # net user stops to ask when it is over 14 long
@@ -250,7 +270,7 @@ def limited():
     check('its own home', i['home'].endswith('/mcdtest') and bool(api.get('/api/fs/list', path=i['home'])['entries']), i['home'])
     refused("someone else's files", 403, lambda: api.get('/api/fs/list', path='/C:/Users/' + os.environ['USERNAME']))
     refused('restarting a service', 403, lambda: api.post('/api/services/action', {'name': 'Spooler', 'action': 'restart'}))
-    refused("ending someone else's process", 403, lambda: api.post('/api/processes/signal', {'pid': os.getpid(), 'signal': 'term'}))
+    others_process(api, pw, folder)
     check('lists still work', len(api.get('/api/services')['services']) > 50 and len(api.get('/api/processes')['processes']) > 20)
     pk = api.get('/api/packages/installed')
     check('installed programs', len(pk['packages']) > 5, '%s %d' % (pk['manager'], len(pk['packages'])))
