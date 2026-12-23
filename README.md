@@ -131,8 +131,8 @@ visible.
 
 1. Open *Settings → Hosting* in the app (or *Host this computer* in the tray menu) and tick **Host this computer**.
 2. Windows asks for administrator approval once. It is for a background task that starts with the PC, also before
-   you sign in, and a firewall rule for port 7420 that only lets private networks in. If your account is not an
-   administrator, it also gets the Windows right to run tasks while signed out. Uninstalling the app undoes all of it.
+   you sign in, and a firewall rule for port 7420 that only lets private networks in. Uninstalling the app undoes both. If
+   your account is not an administrator, Windows only allows hosting while you are signed in on the PC.
 3. Press **Pair a device (QR code)…** and scan it with the phone, or paste the link in another computer's app. For
    the relay, use the PC's address and a pairing code under *Hosts → Add host*.
 

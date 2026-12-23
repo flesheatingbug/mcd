@@ -4,13 +4,16 @@
 
 Needs an administrator prompt, and changes this PC (a scheduled task, a firewall rule), so it is meant for the
 throwaway machines GitHub Actions gives us. --check only looks whether hosting still answers; --keep leaves it on.
---limited hosts as a new ordinary account that is not signed in, to see what works without administrator rights."""
+--limited sets hosting up for a new ordinary account and uses it without administrator rights. Nobody can sign in to that
+account's desktop here, so that Windows starts the task at sign-in is not covered: the host is started as the account."""
+import ctypes
 import json
 import os
 import secrets
 import subprocess
 import sys
 import time
+from ctypes import wintypes
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src'))
 from mcd_client import net  # noqa: E402
@@ -197,6 +200,25 @@ def main():
         hosting('remove')
 
 
+class StartupInfo(ctypes.Structure):
+    _fields_ = [('cb', wintypes.DWORD), ('names', wintypes.LPWSTR * 3), ('numbers', wintypes.DWORD * 8), ('show', wintypes.WORD * 2),
+                ('reserved', wintypes.LPVOID), ('handles', wintypes.HANDLE * 3)]
+
+
+class ProcessInfo(ctypes.Structure):
+    _fields_ = [('process', wintypes.HANDLE), ('thread', wintypes.HANDLE), ('pid', wintypes.DWORD), ('tid', wintypes.DWORD)]
+
+
+def start_as(user, password, args, folder):
+    """Start a program as another account, with that account's profile and environment."""
+    adv = ctypes.WinDLL('advapi32', use_last_error=True)
+    si, pi = StartupInfo(ctypes.sizeof(StartupInfo)), ProcessInfo()
+    line = ctypes.create_unicode_buffer(subprocess.list2cmdline(args))
+    if not adv.CreateProcessWithLogonW(user, '.', password, 1, None, line, 0, None, folder, ctypes.byref(si), ctypes.byref(pi)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return pi.pid
+
+
 def limited():
     folder = os.path.join(os.environ.get('SystemDrive', 'C:') + os.sep, 'mcd-limited')
     pw = 'Aa1!' + secrets.token_hex(4)   # net user stops to ask when it is over 14 long
@@ -207,16 +229,18 @@ def limited():
     print(subprocess.run(['icacls', os.path.dirname(EXE)], capture_output=True, text=True).stdout)
     hosting('_install', '--sid', sid, '--folder', folder)
     r = json.load(open(os.path.join(folder, 'install-result.json'), encoding='utf-8'))
+    print(r)
+    task = service.TASK % sid
+    xml = subprocess.run(['schtasks', '/Query', '/TN', task, '/XML'], capture_output=True, text=True, errors='replace').stdout
+    check('set up to run while the account is signed in', r.get('logon') == 'InteractiveToken' and sid in xml
+          and '<LogonType>InteractiveToken' in xml and '<LogonTrigger>' in xml and 'HighestAvailable' not in xml, xml)
+    check('says that it is not running yet', 'did not start' in r.get('problem', ''))
     log = os.path.join(folder, 'host.log')
-    if not check('an ordinary account can host', not r.get('error'), r):
+    # the same command as in the task
+    start_as('mcdtest', pw, [EXE, 'host', '--state-dir', folder, 'serve'], os.path.dirname(EXE))
+    if not check('an ordinary account can host', service._wait(True, 40, folder)):
         print(open(log).read() if os.path.exists(log) else 'no log')
-        print(subprocess.run(['powershell', '-NoProfile', '-Command', "Get-WinEvent -MaxEvents 400 -LogName Security,Application,"
-                              "'Microsoft-Windows-TaskScheduler/Operational' -EA SilentlyContinue | ? { $_.Message -match 'mcdtest|MirrorClone' }"
-                              " | select -First 12 | % { $_.TimeCreated.ToString('T') + ' ' + $_.Id + ' ' + $_.Message.Substring(0, [Math]::Min(500, $_.Message.Length)) }"],
-                             capture_output=True, text=True, errors='replace').stdout)
-        print(subprocess.run(['schtasks', '/Query', '/TN', 'MirrorCloneDesktopHost-' + sid, '/V', '/FO', 'LIST'], capture_output=True, text=True).stdout)
         return
-    check('also while signed out', r['logon'] == 'S4U' and r['granted'], r)
     code = control.call('pair', state_dir=folder)
     fp, _ = net.probe('127.0.0.1:7420')
     api = net.Host(net.Endpoint(net.pair('127.0.0.1:7420', fp, code['code'], 'CI device')))
@@ -232,11 +256,8 @@ def limited():
     check('installed programs', len(pk['packages']) > 5, '%s %d' % (pk['manager'], len(pk['packages'])))
     terminal(api)
     control.call('shutdown', state_dir=folder)
-    hosting('_remove', '--sid', sid, '--ungrant')
-    rights = os.path.join(folder, 'rights.inf')
-    subprocess.run(['secedit', '/export', '/areas', 'USER_RIGHTS', '/cfg', rights], stdout=subprocess.DEVNULL)
-    batch = [x for x in open(rights, encoding='utf-16') if 'SeBatchLogonRight' in x]
-    check('the right is taken back', bool(batch) and sid not in batch[0] and 'mcdtest' not in batch[0], batch)
+    hosting('_remove', '--sid', sid)
+    check('the task is gone', subprocess.run(['schtasks', '/Query', '/TN', task], capture_output=True).returncode != 0)
 
 
 limited() if '--limited' in sys.argv else main()

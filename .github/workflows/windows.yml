@@ -62,7 +62,7 @@ jobs:
           Start-Sleep 5
           if (Get-ScheduledTask | Where-Object TaskName -like 'MirrorCloneDesktopHost*') { throw "the hosting task was left behind" }
           if (Test-Path $exe) { throw "the app was left behind" }
-      - name: Host as an ordinary account that is not signed in
+      - name: Host as an ordinary account
         shell: pwsh
         env:
           PYTHONIOENCODING: utf-8

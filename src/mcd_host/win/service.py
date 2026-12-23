@@ -136,7 +136,7 @@ def remove():
     pause()
     if _conf():
         try:
-            _elevate(['_remove', '--sid', _sid()] + (['--ungrant'] if _conf().get('granted') else []))
+            _elevate(['_remove', '--sid', _sid()])
         except (ApiError, OSError):
             pass
         try:
@@ -173,44 +173,6 @@ def _sid():
         return sid
     finally:
         k.CloseHandle(token)
-
-
-class _LsaString(ctypes.Structure):
-    _fields_ = [('Length', wintypes.USHORT), ('MaximumLength', wintypes.USHORT), ('Buffer', wintypes.LPWSTR)]
-
-
-class _LsaAttributes(ctypes.Structure):
-    _fields_ = [('Length', wintypes.ULONG), ('RootDirectory', wintypes.HANDLE), ('ObjectName', wintypes.LPVOID),
-                ('Attributes', wintypes.ULONG), ('SecurityDescriptor', wintypes.LPVOID), ('SecurityQualityOfService', wintypes.LPVOID)]
-
-
-def _batch_right(sid, on):
-    """Give or take the right to run tasks while signed out ("Log on as a batch job"). Administrators have it; for
-    other accounts Windows' own Task Scheduler window grants it when such a task is made. Returns whether it worked."""
-    adv, k = ctypes.WinDLL('advapi32', use_last_error=True), ctypes.WinDLL('kernel32')
-    k.LocalFree.argtypes = [wintypes.LPVOID]
-    adv.ConvertStringSidToSidW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_void_p)]
-    adv.LsaOpenPolicy.argtypes = [wintypes.LPVOID, ctypes.POINTER(_LsaAttributes), wintypes.ULONG, ctypes.POINTER(wintypes.HANDLE)]
-    adv.LsaAddAccountRights.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.POINTER(_LsaString), wintypes.ULONG]
-    adv.LsaRemoveAccountRights.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.BOOLEAN, ctypes.POINTER(_LsaString), wintypes.ULONG]
-    adv.LsaClose.argtypes = [wintypes.HANDLE]
-    psid, policy = ctypes.c_void_p(), wintypes.HANDLE()
-    if not adv.ConvertStringSidToSidW(sid, ctypes.byref(psid)):
-        return False
-    try:
-        attrs = _LsaAttributes(ctypes.sizeof(_LsaAttributes))
-        if adv.LsaOpenPolicy(None, ctypes.byref(attrs), 0x10 | 0x800, ctypes.byref(policy)):   # create account, look up names
-            return False
-        name = 'SeBatchLogonRight'
-        right = _LsaString(len(name) * 2, len(name) * 2 + 2, name)
-        try:
-            if on:
-                return adv.LsaAddAccountRights(policy, psid, ctypes.byref(right), 1) == 0
-            return adv.LsaRemoveAccountRights(policy, psid, False, ctypes.byref(right), 1) == 0
-        finally:
-            adv.LsaClose(policy)
-    finally:
-        k.LocalFree(psid)
 
 
 class _ExecInfo(ctypes.Structure):
@@ -254,9 +216,10 @@ def _elevated_install(admin):
         raise ApiError(500, 'Setting up hosting did not finish. Try again.')
     if r.get('error'):
         raise ApiError(500, r['error'])
-    granted = r['granted'] or bool(_conf().get('granted'))
     with open(_p('service.json'), 'w', encoding='utf-8') as f:
-        json.dump({'task': TASK % sid, 'exe': _command()[0], 'admin': bool(admin), 'logon': r['logon'], 'granted': granted}, f)
+        json.dump({'task': TASK % sid, 'exe': _command()[0], 'admin': bool(admin), 'logon': r['logon']}, f)
+    if r.get('problem'):   # saved all the same, so that the next try and the uninstaller know the task
+        raise ApiError(500, r['problem'])
 
 
 def task_xml(sid, exe, args, folder, admin, logon):
@@ -298,17 +261,10 @@ def _install(sid, folder, admin):
                           'program=' + exe, 'profile=any', 'remoteip=' + NETWORKS])
     if code:
         raise ApiError(500, 'Windows Firewall did not accept the rule: ' + (out + err).strip())
-    problems, granted = [], False
-    # an ordinary account first needs the right to run while signed out; some work accounts cannot do it at all
-    for logon in ('S4U', 'grant', 'InteractiveToken'):
-        if logon == 'grant':
-            granted, logon = _batch_right(sid, True), 'S4U'
-            if not granted:
-                problems.append('Windows did not give the account the right to run while signed out.')
-                continue
-        elif logon == 'InteractiveToken' and granted:
-            _batch_right(sid, False)   # it did not help
-            granted = False
+    problems, made = [], None
+    # Windows refuses S4U when another account answered the prompt, as an administrator does for an ordinary account,
+    # and some work accounts cannot use it at all. Those can host only while signed in.
+    for logon in ('S4U', 'InteractiveToken'):
         fd, xml = tempfile.mkstemp(suffix='.xml')
         with os.fdopen(fd, 'w', encoding='utf-16') as f:
             f.write(task_xml(sid, exe, args, start_in, admin, logon))
@@ -322,11 +278,22 @@ def _install(sid, folder, admin):
             continue
         code, out, err = run(['schtasks.exe', '/Run', '/TN', task])
         if _wait(True, 20, folder):
-            return {'logon': logon, 'granted': granted}
+            return {'logon': logon}
+        made = logon
         last = run(['powershell.exe', '-NoProfile', '-Command',
                     "'0x{0:X}' -f (Get-ScheduledTaskInfo -TaskName '%s').LastTaskResult" % task])[1].strip()
         problems.append('%s: the task did not start the host (%s, result %s).' % (logon, (err or out).strip(), last))
-    raise ApiError(500, 'Could not set up hosting. %s See %s.' % (' '.join(problems), os.path.join(folder, 'host.log')))
+    text = 'Could not %s hosting. %s See %s.' % ('start' if made else 'set up', ' '.join(problems), os.path.join(folder, 'host.log'))
+    if made:
+        return {'logon': made, 'problem': text}
+    _unregister(sid)
+    raise ApiError(500, text)
+
+
+def _unregister(sid):
+    run(['schtasks.exe', '/End', '/TN', TASK % sid])
+    run(['schtasks.exe', '/Delete', '/TN', TASK % sid, '/F'])
+    run(['netsh.exe', 'advfirewall', 'firewall', 'delete', 'rule', 'name=' + RULE % sid])
 
 
 def cli(argv):
@@ -336,7 +303,6 @@ def cli(argv):
     ap.add_argument('--admin', action='store_true', default=None, help='let devices do administrator tasks')
     ap.add_argument('--sid')
     ap.add_argument('--folder')
-    ap.add_argument('--ungrant', action='store_true')
     a = ap.parse_args(argv or ['status'])
     if a.cmd in ('on', 'off'):
         ok, msg = set_hosting(a.cmd == 'on', a.admin)
@@ -353,11 +319,7 @@ def cli(argv):
         with open(_p('install-result.json', a.folder), 'w', encoding='utf-8') as f:
             json.dump(r, f)
     elif a.cmd == '_remove':
-        run(['schtasks.exe', '/End', '/TN', TASK % a.sid])
-        run(['schtasks.exe', '/Delete', '/TN', TASK % a.sid, '/F'])
-        run(['netsh.exe', 'advfirewall', 'firewall', 'delete', 'rule', 'name=' + RULE % a.sid])
-        if a.ungrant:
-            _batch_right(a.sid, False)
+        _unregister(a.sid)
     else:
         {'pause': pause, 'resume': resume, 'remove': remove}[a.cmd]()
     return 0
