@@ -140,7 +140,7 @@ fun ContainersApp(desk: Desk, win: Win) {
         items += "Logs" to { desk.open("logs", mapOf("kind" to "docker-logs", "id" to id, "title" to "Logs: ${c.optString("name")}")) }
         items += "Inspect" to { desk.open("logs", mapOf("kind" to "docker-inspect", "id" to id, "title" to "Inspect: ${c.optString("name")}")) }
         if (running) items += "Shell" to {
-            desk.open("terminal", mapOf("cmd" to "exec docker exec -it $id sh -c 'command -v bash >/dev/null && exec bash || exec sh'\r"))
+            desk.open("terminal", mapOf("cmd" to (if (desk.look.label == "Windows") "" else "exec ") + "docker exec -it $id sh -c 'command -v bash >/dev/null && exec bash || exec sh'\r"))
         }
         items += "Remove…" to { confirm = Confirm("Remove ${c.optString("name")}?", "The container is removed (forced if it is running). Its image stays.", "Remove", true) { doIt("remove") } }
         act = Actions(c.optString("name"), "${c.optString("image")}\n${c.optString("status")}" +

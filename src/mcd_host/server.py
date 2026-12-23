@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import re
+import socket
 import ssl
 import subprocess
 import threading
@@ -11,11 +12,10 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-import pwd
-
-from . import __version__, accounts, docker, files, jobs, packages, procs, services, sysinfo, term, worker
+from . import __version__, docker, files, jobs
+from .osapi import WINDOWS, accounts, packages, procs, services, sysinfo, term, worker
 from .store import Store
-from .util import ApiError
+from .util import ApiError, hostname
 
 log = logging.getLogger('mcd-host')
 ROUTES = []
@@ -35,7 +35,7 @@ _pair_fails = []
 @route('GET', '/api/hello', auth=False)
 def hello(ctx, req):
     i = sysinfo.os_release()
-    return {'app': 'mcd-host', 'version': __version__, 'hostname': os.uname().nodename,
+    return {'app': 'mcd-host', 'version': __version__, 'hostname': hostname(),
             'os': i.get('PRETTY_NAME', 'Linux'), 'os_id': i.get('ID', 'linux')}
 
 
@@ -87,7 +87,7 @@ def pair_code(ctx, req):
 def info(ctx, req):
     i = sysinfo.info()
     i['account'] = account_info(req)
-    i['home'] = pwd.getpwnam(req.account).pw_dir
+    i['home'] = accounts.home(req.account)
     from . import update
     u = update.status()
     i['agent']['update'] = {'latest': u['latest'], 'available': u['available'], 'auto': u['auto']}
@@ -105,7 +105,7 @@ def accounts_list(ctx, req):
     out = []
     for p in accounts.login_accounts():
         v = accounts.account_view(p)
-        v['allowed'] = p.pw_name in allowed
+        v['allowed'] = accounts.account_name(p) in allowed
         out.append(v)
     return dict(account_info(req), accounts=out)
 
@@ -245,7 +245,7 @@ def sv_status(ctx, req):
 
 @route('GET', '/api/services/journal')
 def sv_journal(ctx, req):
-    if not (accounts.is_admin(req.account) or {'adm', 'systemd-journal'} & set(accounts.groups_of(req.account))):
+    if not accounts.can_read_logs(req.account):
         raise ApiError(403, '%s cannot read the system journal (needs root, sudo, adm or systemd-journal).' % req.account)
     return services.journal(req.q('name'), int(req.q('lines', '300')))
 
@@ -266,15 +266,7 @@ def pr_list(ctx, req):
 @route('POST', '/api/processes/signal')
 def pr_kill(ctx, req):
     b = req.json()
-    pid = int(b.get('pid', 0))
-    if req.account != 'root':
-        try:
-            owner = os.stat('/proc/%d' % pid).st_uid
-        except OSError:
-            raise ApiError(404, 'That process has already ended.')
-        if owner != pwd.getpwnam(req.account).pw_uid:
-            raise ApiError(403, 'That process belongs to another account. Switch to root to end it.')
-    return procs.kill(pid, str(b.get('signal', 'term')))
+    return procs.kill(int(b.get('pid', 0)), str(b.get('signal', 'term')), req.account)
 
 
 # ---------------------------------------------------------------- packages and jobs
@@ -315,7 +307,9 @@ def jb_get(ctx, req, jid):
 
 # ---------------------------------------------------------------- users and groups
 def need_root_agent():
-    if os.geteuid() != 0:
+    if WINDOWS:
+        raise ApiError(400, 'Managing Windows accounts from another device is not supported. Use Settings on the PC.')
+    if not accounts.can_manage_accounts():
         raise ApiError(403, 'The agent does not run as root, so it cannot manage accounts. Reinstall it with install.sh.')
 
 
@@ -574,9 +568,14 @@ class Ctx:
 
 class Server(ThreadingHTTPServer):
     daemon_threads = True
-    allow_reuse_address = True
+    allow_reuse_address = not WINDOWS   # on Windows that option would let another program take over the port
     request_queue_size = 64
     sslctx = None
+
+    def server_bind(self):
+        if WINDOWS:
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
 
     def finish_request(self, request, client_address):
         # TLS handshake happens here, in the connection's own thread, so a slow client cannot block accept().
@@ -599,10 +598,15 @@ def ensure_cert(state_dir):
     cert, key = os.path.join(state_dir, 'cert.pem'), os.path.join(state_dir, 'key.pem')
     if not (os.path.exists(cert) and os.path.exists(key)):
         os.makedirs(state_dir, exist_ok=True)
+        if WINDOWS:
+            from .win import cert as wincert
+            wincert.make(cert, key)
+            log.info('made a new TLS certificate in %s', state_dir)
+            return cert, key
         old = os.umask(0o077)
         try:
             subprocess.run(['openssl', 'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1',
-                            '-nodes', '-days', '3650', '-subj', '/CN=%s mcd-host' % os.uname().nodename,
+                            '-nodes', '-days', '3650', '-subj', '/CN=%s mcd-host' % hostname(),
                             '-keyout', key, '-out', cert], check=True, capture_output=True)
         finally:
             os.umask(old)
@@ -636,6 +640,7 @@ def serve(state_dir, host, port):
         control.start(ctx)
     except OSError as e:
         log.warning('no control socket: %s', e)
+    ctx.stop = lambda: threading.Thread(target=srv.shutdown, daemon=True).start()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

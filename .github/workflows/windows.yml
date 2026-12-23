@@ -3,9 +3,9 @@ name: Windows app
 on:
   push:
     branches: [main]
-    paths: ['src/**', 'client/**', 'windows/**', '.github/workflows/windows.yml']
+    paths: ['src/**', 'client/**', 'windows/**', 'tests/**', '.github/workflows/windows.yml']
   pull_request:
-    paths: ['src/**', 'client/**', 'windows/**', '.github/workflows/windows.yml']
+    paths: ['src/**', 'client/**', 'windows/**', 'tests/**', '.github/workflows/windows.yml']
   workflow_dispatch:
 
 # Release builds are made by release.yml (same build script); this one checks every change.
@@ -34,6 +34,10 @@ jobs:
           $p = Start-Process -FilePath dist\MirrorCloneDesktop\MirrorCloneDesktop.exe -PassThru -Wait
           Get-Content smoke.txt
           if ($p.ExitCode -ne 0) { throw "smoke test failed ($($p.ExitCode))" }
+      - name: Unit tests
+        run: |
+          pip install -q psutil cryptography
+          python -m unittest discover -s tests -v
       - name: Silent install and uninstall
         shell: pwsh
         run: |
@@ -44,7 +48,19 @@ jobs:
           $env:MCD_SMOKE_TEST = "$PWD\smoke2.txt"
           $p = Start-Process -FilePath $exe -PassThru -Wait; Get-Content smoke2.txt
           if ($p.ExitCode -ne 0) { throw "installed app failed its smoke test" }
+          Remove-Item Env:MCD_SMOKE_TEST
+          Write-Host "==> Host this PC and use it from a paired device"
+          python tests\windows_host.py $exe --keep
+          if ($LASTEXITCODE) { throw "hosting failed" }
+          Write-Host "==> Install over it while hosting is on"
+          $p = Start-Process $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/CURRENTUSER','/TASKS=""','/nolaunch=1','/LOG=setup.log' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content setup.log -Tail 60; throw "updating failed ($($p.ExitCode))" }
+          python tests\windows_host.py $exe --check
+          if ($LASTEXITCODE) { Get-Content setup.log -Tail 60; throw "hosting did not come back after an update" }
           Start-Process "$env:LOCALAPPDATA\Programs\Mirror Clone Desktop\unins000.exe" -ArgumentList '/VERYSILENT' -Wait
+          Start-Sleep 5
+          if (Get-ScheduledTask | Where-Object TaskName -like 'MirrorCloneDesktopHost*') { throw "the hosting task was left behind" }
+          if (Test-Path $exe) { throw "the app was left behind" }
       - uses: actions/upload-artifact@v4
         with:
           name: MirrorCloneDesktop-windows

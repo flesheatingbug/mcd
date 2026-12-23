@@ -1,3 +1,5 @@
 PySide6-Essentials>=6.6
 pyte>=0.8
+psutil>=6
+cryptography>=43
 pyinstaller>=6.6

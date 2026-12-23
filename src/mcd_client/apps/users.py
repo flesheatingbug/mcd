@@ -47,6 +47,7 @@ class AccountDialog(QDialog):
 
 class UsersApp(AppWindow):
     app_id = 'users'
+    needs = 'users'
     title = 'Users & Groups'
     keywords = ('user', 'account', 'root', 'sudo', 'password', 'group', 'admin')
     single = True

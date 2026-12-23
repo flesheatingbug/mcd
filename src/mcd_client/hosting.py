@@ -1,17 +1,19 @@
 """Hosting this computer, from the app: turn it on or off, make pairing codes, see paired devices.
 
-The host agent runs as the mcd-host system service (root, so devices can act as the account
-they pick). The app turns it on and off with systemctl and talks to it over its local socket."""
+On Linux the host agent runs as the mcd-host system service (root, so devices can act as the account they
+pick); the app turns it on and off with systemctl. On Windows it is a scheduled task that runs as the person
+who turned it on (see mcd_host/win/service.py). Either way the app talks to it over its local socket."""
 import socket
 
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QMessageBox, QPushButton,
                                QTableWidgetItem, QVBoxLayout, QWidget)
 
-from . import appimage, tasks
+from . import appimage, osdeps, tasks
 
 try:
-    from mcd_host import control, service
+    from mcd_host import control
+    from mcd_host.osapi import service
 except ImportError:  # client installed without the host part
     control = service = None
 
@@ -69,6 +71,12 @@ class HostingPanel(QWidget):
         self.b_install.hide()
         row.addWidget(self.b_install)
         v.addLayout(row)
+        self.admin = QCheckBox('Allow administrator tasks from paired devices')
+        self.admin.setToolTip('Lets paired devices start and stop services, end any process and install programs for everyone. '
+                              'Windows asks you to approve this change.')
+        self.admin.clicked.connect(self._set_admin)
+        self.admin.setVisible(osdeps.WINDOWS)
+        v.addWidget(self.admin)
         v.addWidget(QLabel('<b>Devices that can open this computer</b>'))
         from .apps.common import Table
         self.devices = Table(['Device', 'May act as', 'Last seen'], stretch=0)
@@ -95,6 +103,8 @@ class HostingPanel(QWidget):
         self.toggle.setChecked(on)
         self.toggle.setEnabled(inst)
         self.toggle.blockSignals(False)
+        self.admin.setChecked(bool(st.get('admin')))
+        self.admin.setEnabled(on)
         self.b_code.setEnabled(on)
         self.b_remove.setEnabled(on)
         self.b_install.setVisible(not inst and bool(service) and appimage.bundle_dir() is not None)
@@ -111,13 +121,19 @@ class HostingPanel(QWidget):
             port = (info.get('listen') or ':7420').rpartition(':')[2]
             addrs = ', '.join('%s:%s' % (ip, port) for ip in local_ips()) or ('port ' + port)
             self.title.setText('Hosting is on')
+            when = ''
+            if st.get('logon'):
+                when = ('<br>It starts with the PC, also before you sign in.' if st['logon'] == 'S4U' else
+                        '<br>Windows only lets it run while you are signed in on this PC.') + ' A sleeping PC cannot be reached.'
             self.detail.setText(
                 'Other computers can open this one at <b>%s</b> after pairing. Nothing is streamed: they draw their own '
-                'desktop from data this computer describes.<br>Certificate fingerprint: <code>%s</code>'
-                % (addrs, info.get('fingerprint', st.get('info_error', '…'))))
+                'desktop from data this computer describes.%s<br>Certificate fingerprint: <code>%s</code>'
+                % (addrs, when, info.get('fingerprint', st.get('info_error', '…'))))
         else:
             self.title.setText('Hosting is off')
-            self.detail.setText('No other computer can open this one. Paired devices are kept for when you turn it back on.')
+            self.detail.setText('No other computer can open this one. ' + (
+                'Turning it on asks for administrator approval once, for a background task and a firewall rule. Paired devices then '
+                'use this PC as you.' if st.get('needs_prompt') else 'Paired devices are kept for when you turn it back on.'))
         self._load_devices()
         self.changed.emit(on)
 
@@ -148,6 +164,16 @@ class HostingPanel(QWidget):
         self.toggle.setEnabled(False)
         self.title.setText('Turning hosting %s…' % ('on' if on else 'off'))
         set_hosting(on, self, self.refresh)
+
+    def _set_admin(self, on):
+        if on and QMessageBox.question(
+                self, 'Administrator tasks', 'Paired devices, and programs running as you on this PC, will be able to change anything '
+                'on it without Windows asking first. Allow this?') != QMessageBox.Yes:
+            self.admin.setChecked(False)
+            return
+        self.admin.setEnabled(False)
+        self.title.setText('Restarting hosting…')
+        set_hosting(True, self, self.refresh, admin=on)
 
     def make_code(self):
         def got(r, err):
@@ -225,11 +251,11 @@ class PairQrDialog(QDialog):
         tasks.run(lambda: control.call('clients'), got, self)
 
 
-def set_hosting(on, parent, done=None):
+def set_hosting(on, parent, done=None, **kw):
     def fin(res, err):
         ok, msg = res if res else (False, str(err))
         if not ok:
             QMessageBox.warning(parent, 'Hosting', 'Could not turn hosting %s:\n%s' % ('on' if on else 'off', msg))
         if done:
             done()
-    tasks.run(lambda: service.set_hosting(on), fin, parent)
+    tasks.run(lambda: service.set_hosting(on, **kw), fin, parent)

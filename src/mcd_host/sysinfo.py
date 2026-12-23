@@ -38,6 +38,7 @@ def features():
         'docker': os.path.exists('/var/run/docker.sock'),
         'systemd': os.path.isdir('/run/systemd/system'),
         'packages': 'apt' if have('dpkg-query') and have('apt-get') else ('pacman' if have('pacman') else None),
+        'users': True,
     }
     return f
 

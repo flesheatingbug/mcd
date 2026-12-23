@@ -1,4 +1,5 @@
 """Terminal: a shell on the host. Only text and key presses cross the wire; the screen is drawn here with pyte."""
+import shlex
 import threading
 
 import pyte
@@ -8,6 +9,7 @@ from PySide6.QtWidgets import QMenu, QToolButton, QVBoxLayout, QWidget
 
 from .. import tasks
 from ..wm import AppWindow
+from .common import shown_path
 
 PALETTE = {  # GNOME Terminal (Tango-ish) colours
     'black': '#171421', 'red': '#c01c28', 'green': '#26a269', 'brown': '#a2734c', 'yellow': '#a2734c', 'blue': '#12488b',
@@ -216,14 +218,15 @@ class TermView(QWidget):
         if t:
             QGuiApplication.clipboard().setText(t)
 
+    quote_path = staticmethod(shlex.quote)
+
     def paste(self, text=None):
         if text is None:
             from .. import clipboard
             c = clipboard.read()
             if c['host'] or c['local']:  # files: paste their paths, quoted, like a desktop terminal does
-                import shlex
                 paths = c['host']['paths'] if c['host'] else c['local']
-                text = ' '.join(shlex.quote(p) for p in paths) + ' '
+                text = ' '.join(self.quote_path(p) for p in paths) + ' '
             else:
                 text = c['text']
         if text:
@@ -308,6 +311,8 @@ class TerminalApp(AppWindow):
         self.stream = None
         self.pipe = _Pipe()
         self.view = TermView(self._send, self._resize)
+        if desk.windows_look:   # PowerShell: single quotes, doubled inside
+            self.view.quote_path = lambda p: "'%s'" % shown_path(desk, p).replace("'", "''")
         self.pipe.data.connect(self.view.feed)
         self.pipe.ended.connect(self._ended)
         lay = QVBoxLayout(self.body)

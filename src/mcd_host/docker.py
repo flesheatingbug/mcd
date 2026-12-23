@@ -1,13 +1,46 @@
-"""Docker Engine API over /var/run/docker.sock (the agent user needs to be in the docker group)."""
+"""Docker Engine API over /var/run/docker.sock (the agent user needs to be in the docker group),
+or over Docker Desktop's named pipe on Windows."""
 import http.client
+import io
 import json
 import socket
 import struct
+import time
 import urllib.parse
 
-from .util import ApiError
+from .util import WINDOWS, ApiError
 
 SOCK = '/var/run/docker.sock'
+PIPE = r'\\.\pipe\docker_engine'
+
+
+class _PipeSocket:
+    """The little of a socket that http.client uses, over a Windows named pipe."""
+
+    def __init__(self):
+        for left in range(20, -1, -1):
+            try:
+                self.f = open(PIPE, 'r+b', buffering=0)
+                return
+            except FileNotFoundError:
+                raise ApiError(503, 'Docker is not running on this host.')
+            except PermissionError:
+                raise ApiError(403, 'This account may not use Docker: add it to the docker-users group on the PC.')
+            except OSError:   # every instance of the pipe is busy
+                if not left:
+                    raise ApiError(503, 'Docker is not answering.')
+                time.sleep(0.1)
+
+    def sendall(self, data):
+        view = memoryview(data)
+        while view:
+            view = view[self.f.write(view):]
+
+    def makefile(self, mode='rb', *a, **kw):
+        return io.BufferedReader(io.FileIO(self.f.fileno(), 'rb', closefd=False))
+
+    def close(self):
+        self.f.close()
 
 
 class _UnixConn(http.client.HTTPConnection):
@@ -15,6 +48,9 @@ class _UnixConn(http.client.HTTPConnection):
         super().__init__('localhost', timeout=timeout)
 
     def connect(self):
+        if WINDOWS:
+            self.sock = _PipeSocket()
+            return
         s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         s.settimeout(self.timeout)
         try:

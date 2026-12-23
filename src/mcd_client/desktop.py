@@ -88,7 +88,8 @@ class TopBar(QWidget):
             d = m.addAction('Default for this device: %s' % (acc.get('default')))
             d.setEnabled(False)
         m.addSeparator()
-        m.addAction('Users & Groups…', lambda: self.desk.open_app('users', reuse=True))
+        if self.desk.app_available(self.desk.registry['users']):
+            m.addAction('Users & Groups…', lambda: self.desk.open_app('users', reuse=True))
 
     def set_status(self, online, name):
         col = '#57e389' if online else ('#f66151' if online is False else '#c0bfbc')
@@ -99,13 +100,13 @@ class TopBar(QWidget):
 
 
 class AppTile(QToolButton):
-    def __init__(self, cls, size=72):
+    def __init__(self, cls, size=72, title=None):
         super().__init__()
         self.setObjectName('AppTile')
         self.cls = cls
         self.setIcon(theme.icon(cls.app_id))
         self.setIconSize(QSize(size, size))
-        self.setText(cls.title)
+        self.setText(title or cls.title)
         self.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
         self.setFixedSize(size + 64, size + 52)
         self.setCursor(Qt.PointingHandCursor)
@@ -149,12 +150,15 @@ class Overview(QWidget):
         self.hide()
 
     def show_over(self):
-        self.setGeometry(self.desk.workspace.rect())
+        self.place()
         self.search.clear()
         self.rebuild()
         self.show()
         self.raise_()
         self.search.setFocus()
+
+    def place(self):
+        self.setGeometry(self.desk.workspace.rect())
 
     def _clear(self, layout):
         while layout.count():
@@ -194,7 +198,7 @@ class Overview(QWidget):
         self.matches = apps
         cols = max(1, (self.width() - 80) // 150)
         for i, c in enumerate(apps):
-            t = AppTile(c)
+            t = AppTile(c, title=self.desk.app_title(c))
             t.clicked.connect(lambda _=False, c=c: (self.desk.hide_overview(), self.desk.open_app(c.app_id)))
             self.grid.addWidget(t, i // cols, i % cols, Qt.AlignCenter)
         self.grid.setRowStretch((len(apps) - 1) // cols + 1, 1)
@@ -255,9 +259,10 @@ class DesktopWindow(QWidget):
         info = session.last_info or {}
         osd = info.get('os', {})
         self.look = theme.look_for(osd.get('id') or hc.get('os_id'), osd.get('id_like', ''))
+        self.windows_look = self.look['shell'] == 'windows'
         self.setObjectName('Desktop')
         self.setAttribute(Qt.WA_StyledBackground, True)
-        self.setStyleSheet(theme.gnome_qss(self.look))
+        self.setStyleSheet(theme.qss(self.look))
         self.setWindowTitle('%s — Mirror Clone Desktop' % hc['name'])
         self.setWindowIcon(theme.icon('computer'))
         self.registry = app_registry()
@@ -265,13 +270,19 @@ class DesktopWindow(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
         self.status_dot = QLabel('●')
-        self.topbar = TopBar(self)
-        self.topbar.layout().insertWidget(self.topbar.layout().count() - 1, self.status_dot)
-        lay.addWidget(self.topbar)
         self.workspace = Workspace(self.look)
         lay.addWidget(self.workspace, 1)
         self.workspace.subWindowActivated.connect(self._activated)
-        self.overview = Overview(self)
+        if self.windows_look:
+            from .winshell import StartMenu, Taskbar
+            self.topbar = Taskbar(self)
+            lay.addWidget(self.topbar)
+            self.overview = StartMenu(self)
+        else:
+            self.topbar = TopBar(self)
+            self.topbar.layout().insertWidget(self.topbar.layout().count() - 1, self.status_dot)
+            lay.insertWidget(0, self.topbar)
+            self.overview = Overview(self)
         self._build_menu()
         session.status.connect(self._status)
         session.info.connect(self._info)
@@ -282,6 +293,10 @@ class DesktopWindow(QWidget):
         QShortcut(QKeySequence('Ctrl+Alt+E'), self, lambda: self.open_app('files'))
         self.apply_resolution(hc.get('resolution') or cfg.settings.get('resolution', 'window'))
         QTimer.singleShot(50, self.show_overview)
+
+    def app_title(self, cls):
+        """What this app is called on the host's OS (Files is File Explorer on Windows)."""
+        return self.look.get('titles', {}).get(cls.app_id, cls.title)
 
     # ---------------------------------------------------------------- shell
     def _build_menu(self):
@@ -376,7 +391,7 @@ class DesktopWindow(QWidget):
     def resizeEvent(self, e):
         super().resizeEvent(e)
         if self.overview.isVisible():
-            self.overview.setGeometry(self.workspace.rect())
+            self.overview.place()
 
     def app_available(self, cls):
         f = (self.session.last_info or {}).get('features') or {}

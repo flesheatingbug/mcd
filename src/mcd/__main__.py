@@ -21,12 +21,12 @@ def main(argv=None):
         return smoke.run(os.environ['MCD_SMOKE_TEST'])
     if argv[:1] in (['host'], ['serve']):
         from mcd_host.__main__ import main as host_main
-        return host_main(argv[1:] if argv[0] == 'host' else argv)
+        return host_main(argv[1:] if argv[0] == 'host' else argv) or 0
     if argv[:1] == ['update']:
         from mcd_host import update
         return update.cli(argv[1:])
     if argv[:1] == ['hosting']:
-        from mcd_host import service
+        from mcd_host.osapi import service
         return service.cli(argv[1:])
     if argv[:1] in (['menu'], ['cli']):
         from mcd_host import menu

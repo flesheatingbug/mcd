@@ -1,4 +1,4 @@
-"""Window management inside the drawn desktop: GNOME-style app windows with header bars."""
+"""Window management inside the drawn desktop: app windows with GNOME header bars or Windows title bars."""
 from PySide6.QtCore import QPoint, Qt, Signal
 from PySide6.QtWidgets import (QHBoxLayout, QLabel, QMdiArea, QMdiSubWindow, QMessageBox, QSizeGrip, QToolButton,
                                QVBoxLayout, QWidget)
@@ -12,16 +12,20 @@ class HeaderBar(QWidget):
         self.setObjectName('HeaderBar')
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.win = win
-        self.setFixedHeight(46)
-        lay = QHBoxLayout(self)
-        lay.setContentsMargins(8, 6, 8, 6)
-        lay.setSpacing(6)
         self.start = QHBoxLayout()
         self.start.setSpacing(6)
         self.end = QHBoxLayout()
         self.end.setSpacing(6)
         self.title = QLabel(title)
         self.title.setObjectName('Title')
+        self._drag = None
+        if win.desk.look['shell'] == 'windows':
+            self._windows_layout(win)
+            return
+        self.setFixedHeight(46)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(8, 6, 8, 6)
+        lay.setSpacing(6)
         self.title.setAlignment(Qt.AlignCenter)
         lay.addLayout(self.start)
         lay.addStretch(1)
@@ -35,13 +39,49 @@ class HeaderBar(QWidget):
             b.setToolTip(tip)
             b.clicked.connect(fn)
             lay.addWidget(b)
-        self._drag = None
+
+    def _windows_layout(self, win):
+        """Icon, title and caption buttons on one line; the app's own controls in a command bar below."""
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(0)
+        top = QHBoxLayout()
+        top.setContentsMargins(12, 0, 0, 0)
+        top.setSpacing(0)
+        icon = QLabel()
+        icon.setPixmap(theme.icon(win.app_id).pixmap(16, 16))
+        top.addWidget(icon)
+        top.addSpacing(10)
+        top.addWidget(self.title, 1)
+        for name, tip, fn in (('min', 'Minimize', win.minimize), ('max', 'Maximize', win.toggle_max), ('close', 'Close', win.close_window)):
+            b = QToolButton()
+            b.setObjectName('CaptionClose' if name == 'close' else 'CaptionBtn')
+            b.setIcon(theme.caption_icon(name))
+            b.setFixedSize(46, 34)
+            b.setToolTip(tip)
+            b.clicked.connect(fn)
+            top.addWidget(b)
+        v.addLayout(top)
+        self.commands = QWidget()
+        row = QHBoxLayout(self.commands)
+        row.setContentsMargins(8, 4, 8, 6)
+        row.setSpacing(6)
+        row.addLayout(self.start, 1)
+        row.addStretch(0)
+        row.addLayout(self.end)
+        self.commands.hide()
+        v.addWidget(self.commands)
+
+    def _add(self, layout, w):
+        layout.addWidget(w)
+        if hasattr(self, 'commands'):
+            self.commands.show()
 
     def add_start(self, w):
-        self.start.addWidget(w)
+        self._add(self.start, w)
 
     def add_end(self, w):
-        self.end.addWidget(w)
+        self._add(self.end, w)
 
     def mousePressEvent(self, e):
         if e.button() == Qt.LeftButton:
@@ -94,7 +134,7 @@ class AppWindow(QWidget):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
-        self.header = HeaderBar(self, title or self.title)
+        self.header = HeaderBar(self, title or desk.app_title(type(self)))
         outer.addWidget(self.header)
         self.banner = QLabel()
         self.banner.setObjectName('Banner')

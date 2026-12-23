@@ -13,11 +13,12 @@ from PySide6.QtWidgets import (QAbstractItemView, QFileDialog, QHBoxLayout, QInp
 from .. import clipboard, osdeps, tasks, theme
 from ..config import CACHE_DIR
 from ..wm import AppWindow
+from .common import shown_path
 
 TEXT_EXT = {'.txt', '.conf', '.cfg', '.ini', '.yml', '.yaml', '.json', '.toml', '.md', '.log', '.sh', '.py', '.env',
             '.service', '.timer', '.socket', '.list', '.xml', '.html', '.css', '.js', '.ts', '.rs', '.c', '.h', '.go',
             '.sql', '.csv', '.properties', '.rules', '.network', '.netdev', '.mount', '.desktop', '.php', '.rb', '.pl',
-            '.lua', '.nginx', '.cnf', '.local', '.d'}
+            '.lua', '.nginx', '.cnf', '.local', '.d', '.ps1', '.psm1', '.bat', '.cmd', '.reg', '.inf'}
 
 
 def is_text(e):
@@ -111,6 +112,7 @@ class FilesApp(AppWindow):
         self.hist, self.fwd = [], []
         self.path = None
         self.show_hidden = False
+        self.bin_name = 'Recycle Bin' if desk.windows_look else 'Trash'
         self.entries = []
         hb = self.header
         self.back = self._hbtn('‹', 'Back', self.go_back)
@@ -212,6 +214,9 @@ class FilesApp(AppWindow):
         b.clicked.connect(fn)
         return b
 
+    def shown(self, path):
+        return shown_path(self.desk, path)
+
     def notify(self, text):
         self.statusline.setText(text)
 
@@ -234,7 +239,7 @@ class FilesApp(AppWindow):
 
         def got(res, err):
             if err:
-                self.pathbar.setText(self.path or '')
+                self.pathbar.setText(self.shown(self.path or ''))
                 if getattr(err, 'status', None) == 0:
                     return self.notify('%s was not synced before the host went offline.' % path)
                 return self.error(err, 'Cannot open folder')
@@ -244,8 +249,8 @@ class FilesApp(AppWindow):
             self.path = res['path']
             self.entries = res['entries']
             self.writable = res.get('writable', True)
-            self.pathbar.setText(self.path)
-            self.set_title(posixpath.basename(self.path) or '/')
+            self.pathbar.setText(self.shown(self.path))
+            self.set_title(posixpath.basename(self.path) or ('This PC' if self.desk.windows_look else '/'))
             self.back.setEnabled(bool(self.hist))
             self.forward.setEnabled(bool(self.fwd))
             self.up.setEnabled(self.path != '/')
@@ -282,7 +287,7 @@ class FilesApp(AppWindow):
 
     def populate(self):
         f = self.filter.text().strip().lower()
-        ents = [e for e in self.entries if (self.show_hidden or not e['name'].startswith('.')) and (not f or f in e['name'].lower())]
+        ents = [e for e in self.entries if (self.show_hidden or not (e.get('hidden') or e['name'].startswith('.'))) and (not f or f in e['name'].lower())]
         self.tree.setSortingEnabled(False)
         self.tree.clear()
         self.grid.clear()
@@ -290,10 +295,11 @@ class FilesApp(AppWindow):
             ic = theme.file_icon(e)
             isdir = e['type'] in ('dir', 'dirlink')
             t = SortItem([e['name'], '' if isdir else theme.human(e['size']),
-                          time.strftime('%d %b %Y  %H:%M', time.localtime(e['mtime']))])
+                          time.strftime('%d %b %Y  %H:%M', time.localtime(e['mtime'])) if e['mtime'] else ''])
             t.setIcon(0, ic)
             t.setData(0, Qt.UserRole, e)
-            t.setToolTip(0, '%s  %s:%s%s' % (e['mode'], e['owner'], e['group'], ('  → ' + e['target']) if e.get('target') else ''))
+            if e.get('owner'):
+                t.setToolTip(0, '%s  %s:%s%s' % (e['mode'], e['owner'], e['group'], ('  → ' + e['target']) if e.get('target') else ''))
             self.tree.addTopLevelItem(t)
             g = QListWidgetItem(ic, e['name'])
             g.setData(Qt.UserRole, e)
@@ -349,7 +355,7 @@ class FilesApp(AppWindow):
 
     def trash_sel(self):
         for e in self.selected():
-            self.session.post('/api/fs/trash', {'path': e['path']}, self._after('Moved to Trash'), self)
+            self.session.post('/api/fs/trash', {'path': e['path']}, self._after('Moved to %s' % self.bin_name), self)
 
     def delete_sel(self):
         sel = self.selected()
@@ -430,9 +436,11 @@ class FilesApp(AppWindow):
                       lambda _r, err, n=name: (self.error(err) if err else self.notify('Uploaded %s' % n), self.reload()), self)
 
     def properties(self, e):
-        txt = ('Name: %(name)s\nPath: %(path)s\nType: %(type)s\nSize: %(hsize)s\nPermissions: %(mode)s\n'
-               'Owner: %(owner)s:%(group)s\nModified: %(when)s') % dict(e, hsize=theme.human(e['size']),
-                                                                       when=time.strftime('%c', time.localtime(e['mtime'])))
+        txt = 'Name: %(name)s\nPath: %(shown)s\nType: %(type)s\nSize: %(hsize)s\n'
+        if e.get('owner'):
+            txt += 'Permissions: %(mode)s\nOwner: %(owner)s:%(group)s\n'
+        txt = (txt + 'Modified: %(when)s') % dict(e, shown=self.shown(e['path']), hsize=theme.human(e['size']),
+                                                  when=time.strftime('%c', time.localtime(e['mtime'])))
         if e.get('target'):
             txt += '\nLink to: ' + e['target']
         from PySide6.QtWidgets import QMessageBox
@@ -454,12 +462,12 @@ class FilesApp(AppWindow):
             if any(x['type'] == 'file' for x in sel):
                 m.addAction('Download…', self.download_sel)
             m.addAction('Copy', lambda: self.set_clip('copy'))
-            m.addAction('Copy Path', lambda: QGuiApplication.clipboard().setText('\n'.join(x['path'] for x in sel)))
+            m.addAction('Copy Path', lambda: QGuiApplication.clipboard().setText('\n'.join(self.shown(x['path']) for x in sel)))
             m.addAction('Cut', lambda: self.set_clip('cut'))
             if len(sel) == 1:
                 m.addAction('Rename…', self.rename_sel)
             m.addSeparator()
-            m.addAction('Move to Trash', self.trash_sel)
+            m.addAction('Move to %s' % self.bin_name, self.trash_sel)
             m.addAction('Delete Permanently…', self.delete_sel)
             if len(sel) == 1:
                 m.addSeparator()

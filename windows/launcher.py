@@ -18,9 +18,12 @@ def smoke_test(out):
         import mcd_client
         names = [m.name for m in pkgutil.walk_packages(mcd_client.__path__, 'mcd_client.')]
         for n in names:
-            if n.endswith(('hosting', '__main__')):
-                continue                    # hosting is POSIX only for now; __main__ would start the app
-            importlib.import_module(n)
+            if not n.endswith('__main__'):      # that would start the app
+                importlib.import_module(n)
+        for n in ('server', 'control', 'links', 'win.cert'):   # the host agent and what it picks on Windows
+            importlib.import_module('mcd_host.' + n)
+        from cryptography.hazmat.primitives.asymmetric import ec
+        ec.generate_private_key(ec.SECP256R1())
         from PySide6.QtWidgets import QApplication
         app = QApplication([])
         from mcd_client.manager import app_icon

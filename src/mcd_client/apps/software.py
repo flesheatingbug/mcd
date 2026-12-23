@@ -10,7 +10,7 @@ from .common import Item, Table, TextViewer, button, row, tool
 class SoftwareApp(AppWindow):
     app_id = 'software'
     title = 'Software'
-    keywords = ('apt', 'package', 'install', 'update', 'upgrade', 'pacman')
+    keywords = ('apt', 'package', 'install', 'update', 'upgrade', 'pacman', 'winget', 'program')
     needs = 'packages'
     single = True
     default_size = (980, 620)

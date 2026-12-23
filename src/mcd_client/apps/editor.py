@@ -20,6 +20,7 @@ class EditorApp(AppWindow):
         super().__init__(desk)
         self.path = None
         self.saved_text = ''
+        self.crlf, self.bom = desk.windows_look, False
         self.header.add_start(tool('Open…', self.open_dialog))
         self.save_btn = button('Save', self.save, 'suggested')
         self.header.add_end(self.save_btn)
@@ -64,7 +65,10 @@ class EditorApp(AppWindow):
                     LocalEdits.for_session(self.session).open(path, self.state.setText)
                 return self.sub.close() if not self.path else None
             self.path = path
-            self.saved_text = data.decode('utf-8', errors='replace')
+            self.bom = data[:3] == b'\xef\xbb\xbf'
+            text = data.decode('utf-8-sig', errors='replace')
+            self.crlf = '\r\n' in text   # Windows line ends: the editor works with \n, saving puts them back
+            self.saved_text = text.replace('\r\n', '\n')
             self.text.setPlainText(self.saved_text)
             self._dirty()
             self._pos()
@@ -94,7 +98,8 @@ class EditorApp(AppWindow):
             self.saved_text = text
             self._dirty()
             self.state.setText('Saved %s' % self.path)
-        tasks.run(lambda: self.session.api.put_bytes(self.path, text.encode('utf-8')), done, self)
+        data = (b'\xef\xbb\xbf' if self.bom else b'') + (text.replace('\n', '\r\n') if self.crlf else text).encode('utf-8')
+        tasks.run(lambda: self.session.api.put_bytes(self.path, data), done, self)
 
     def can_close(self):
         if not self.dirty():

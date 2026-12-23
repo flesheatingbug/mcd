@@ -67,7 +67,14 @@ def processes():
 SIGNALS = {'term': signal.SIGTERM, 'kill': signal.SIGKILL, 'stop': signal.SIGSTOP, 'cont': signal.SIGCONT, 'hup': signal.SIGHUP}
 
 
-def kill(pid, sig='term'):
+def kill(pid, sig='term', account='root'):
+    if account != 'root':
+        try:
+            owner = os.stat('/proc/%d' % pid).st_uid
+        except OSError:
+            raise ApiError(404, 'That process has already ended.')
+        if owner != pwd.getpwnam(account).pw_uid:
+            raise ApiError(403, 'That process belongs to another account. Switch to root to end it.')
     if sig not in SIGNALS:
         raise ApiError(400, 'Unknown signal.')
     try:
