@@ -204,11 +204,16 @@ def limited():
     sid = subprocess.run(['powershell', '-NoProfile', '-Command', '(Get-LocalUser mcdtest).SID.Value'], capture_output=True, text=True).stdout.strip()
     os.makedirs(folder)
     subprocess.run(['icacls', folder, '/grant', 'mcdtest:(OI)(CI)F'], check=True, stdout=subprocess.DEVNULL)
+    print(subprocess.run(['icacls', os.path.dirname(EXE)], capture_output=True, text=True).stdout)
     hosting('_install', '--sid', sid, '--folder', folder)
     r = json.load(open(os.path.join(folder, 'install-result.json'), encoding='utf-8'))
     log = os.path.join(folder, 'host.log')
     if not check('an ordinary account can host', not r.get('error'), r):
         print(open(log).read() if os.path.exists(log) else 'no log')
+        print(subprocess.run(['powershell', '-NoProfile', '-Command', "Get-WinEvent -MaxEvents 400 -LogName Security,Application,"
+                              "'Microsoft-Windows-TaskScheduler/Operational' -EA SilentlyContinue | ? { $_.Message -match 'mcdtest|MirrorClone' }"
+                              " | select -First 12 | % { $_.TimeCreated.ToString('T') + ' ' + $_.Id + ' ' + $_.Message.Substring(0, [Math]::Min(500, $_.Message.Length)) }"],
+                             capture_output=True, text=True, errors='replace').stdout)
         print(subprocess.run(['schtasks', '/Query', '/TN', 'MirrorCloneDesktopHost-' + sid, '/V', '/FO', 'LIST'], capture_output=True, text=True).stdout)
         return
     check('also while signed out', r['logon'] == 'S4U' and r['granted'], r)

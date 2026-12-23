@@ -298,12 +298,13 @@ def _install(sid, folder, admin):
                           'program=' + exe, 'profile=any', 'remoteip=' + NETWORKS])
     if code:
         raise ApiError(500, 'Windows Firewall did not accept the rule: ' + (out + err).strip())
-    problem, granted = '', False
+    problems, granted = [], False
     # an ordinary account first needs the right to run while signed out; some work accounts cannot do it at all
     for logon in ('S4U', 'grant', 'InteractiveToken'):
         if logon == 'grant':
             granted, logon = _batch_right(sid, True), 'S4U'
             if not granted:
+                problems.append('Windows did not give the account the right to run while signed out.')
                 continue
         elif logon == 'InteractiveToken' and granted:
             _batch_right(sid, False)   # it did not help
@@ -317,13 +318,15 @@ def _install(sid, folder, admin):
         finally:
             os.unlink(xml)
         if code:
-            problem = (err or out).strip()
+            problems.append('%s: %s' % (logon, (err or out).strip()))
             continue
-        _start(task)
+        code, out, err = run(['schtasks.exe', '/Run', '/TN', task])
         if _wait(True, 20, folder):
             return {'logon': logon, 'granted': granted}
-        problem = 'The task was made, but the host did not start. See %s.' % os.path.join(folder, 'host.log')
-    raise ApiError(500, 'Could not set up hosting. %s' % problem)
+        last = run(['powershell.exe', '-NoProfile', '-Command',
+                    "'0x{0:X}' -f (Get-ScheduledTaskInfo -TaskName '%s').LastTaskResult" % task])[1].strip()
+        problems.append('%s: the task did not start the host (%s, result %s).' % (logon, (err or out).strip(), last))
+    raise ApiError(500, 'Could not set up hosting. %s See %s.' % (' '.join(problems), os.path.join(folder, 'host.log')))
 
 
 def cli(argv):
