@@ -1,16 +1,20 @@
 """Local control socket: lets the desktop app (and `mcd host pair` without sudo) talk to the
-running agent on the same computer. Unix socket, one JSON line each way. The caller is
-identified by the kernel (SO_PEERCRED): root, the agent's own user, or an admin (sudo/wheel)."""
+running agent on the same computer. One JSON line each way.
+
+Linux: a Unix socket. The caller is identified by the kernel (SO_PEERCRED): root, the agent's own user, or an
+admin (sudo/wheel). Windows: a port on 127.0.0.1 plus a key in control.json, in the account's own folder, so only
+programs of that account (and administrators) can use it."""
+import hmac
 import json
 import logging
 import os
-import pwd
+import secrets
 import socket
 import struct
 import threading
 
-from . import accounts
-from .util import ApiError
+from .osapi import WINDOWS, accounts
+from .util import ApiError, hostname
 
 log = logging.getLogger('mcd-host')
 ROOT_SOCK = '/run/mcd-host/control.sock'
@@ -26,6 +30,7 @@ def sock_path():
 
 
 def _peer(conn):
+    import pwd
     pid, uid, gid = struct.unpack('3i', conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize('3i')))
     try:
         return uid, pwd.getpwuid(uid).pw_name
@@ -42,14 +47,17 @@ def _op(ctx, user, req):
     st = ctx.store
     if op == 'status':
         return {'version': ctx.version, 'listen': ctx.listen, 'fingerprint': ctx.fingerprint,
-                'host': os.uname().nodename, 'agent_user': accounts.self_name(),
+                'host': hostname(), 'agent_user': accounts.self_name(),
                 'default_account': accounts.default_account(), 'clients': len(st.list_clients())}
     if op == 'pair':
-        acc = req.get('accounts') or ','.join(dict.fromkeys([user, 'root']))
+        acc = req.get('accounts') or accounts.default_grant(user)
         minutes = max(1, min(int(req.get('minutes') or 10), 60))
         code = st.new_pair_code(minutes, acc)
         return {'code': code, 'minutes': minutes, 'accounts': acc, 'fingerprint': ctx.fingerprint,
-                'listen': ctx.listen, 'host': os.uname().nodename}
+                'listen': ctx.listen, 'host': hostname()}
+    if op == 'shutdown' and WINDOWS:   # on Linux systemd stops the service
+        ctx.stop()
+        return {'ok': True, 'pid': os.getpid()}
     if op == 'clients':
         return {'clients': st.list_clients()}
     if op == 'revoke':
@@ -77,16 +85,23 @@ def _op(ctx, user, req):
 def _serve_one(ctx, conn):
     with conn:
         try:
-            uid, name = _peer(conn)
+            conn.settimeout(30)
             f = conn.makefile('rwb')
             line = f.readline(65536)
             try:
-                if not _allowed(uid, name):
-                    raise ApiError(403, '%s is not allowed to manage hosting (needs sudo/wheel).' % name)
-                out = _op(ctx, name, json.loads(line or b'{}'))
+                req = json.loads(line or b'{}')
+                if WINDOWS:
+                    name = accounts.self_name()
+                    if not hmac.compare_digest(str(req.pop('key', '')).encode(), ctx.control_key.encode()):
+                        raise ApiError(403, 'Not allowed to manage hosting.')
+                else:
+                    uid, name = _peer(conn)
+                    if not _allowed(uid, name):
+                        raise ApiError(403, '%s is not allowed to manage hosting (needs sudo/wheel).' % name)
+                out = _op(ctx, name, req)
             except ApiError as e:
                 out = {'error': e.message, 'status': e.status}
-            except (ValueError, TypeError) as e:
+            except (ValueError, TypeError, AttributeError) as e:
                 out = {'error': 'Bad request: %s' % e, 'status': 400}
             f.write(json.dumps(out).encode() + b'\n')
             f.flush()
@@ -94,7 +109,19 @@ def _serve_one(ctx, conn):
             pass
 
 
-def start(ctx):
+def _listen_windows(ctx):
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+    s.bind(('127.0.0.1', 0))
+    ctx.control_key = secrets.token_urlsafe(32)
+    path = os.path.join(ctx.state_dir, 'control.json')
+    with open(path + '.tmp', 'w') as f:
+        json.dump({'port': s.getsockname()[1], 'key': ctx.control_key, 'pid': os.getpid()}, f)
+    os.replace(path + '.tmp', path)
+    return s, path
+
+
+def _listen_unix():
     path = sock_path()
     os.makedirs(os.path.dirname(path), exist_ok=True)
     try:
@@ -104,6 +131,11 @@ def start(ctx):
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     s.bind(path)
     os.chmod(path, 0o666)  # anyone may connect; _allowed() decides by the kernel-reported uid
+    return s, path
+
+
+def start(ctx):
+    s, path = _listen_windows(ctx) if WINDOWS else _listen_unix()
     s.listen(8)
 
     def loop():
@@ -118,19 +150,32 @@ def start(ctx):
     return path
 
 
-def call(op, timeout=10, **kw):
+def _addresses(state_dir):
+    """Where the agent may be listening: (family, address, key)."""
+    if not WINDOWS:
+        return [(socket.AF_UNIX, p, None) for p in (ROOT_SOCK, user_sock()) if os.path.exists(p)]
+    from .win import service
+    try:
+        with open(os.path.join(state_dir or service.state_dir(), 'control.json')) as f:
+            d = json.load(f)
+        return [(socket.AF_INET, ('127.0.0.1', int(d['port'])), d['key'])]
+    except (OSError, ValueError, KeyError):
+        return []
+
+
+def call(op, timeout=10, state_dir=None, **kw):
     """Client side: ask the agent running on this computer. Raises ApiError."""
     last = None
-    for path in (ROOT_SOCK, user_sock()):
-        if not os.path.exists(path):
-            continue
+    for family, address, key in _addresses(state_dir):
         try:
-            s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            s = socket.socket(family, socket.SOCK_STREAM)
             s.settimeout(timeout)
-            s.connect(path)
+            s.connect(address)
         except OSError as e:
             last = e
             continue
+        if key:
+            kw['key'] = key
         with s:
             f = s.makefile('rwb')
             f.write(json.dumps(dict(kw, op=op)).encode() + b'\n')

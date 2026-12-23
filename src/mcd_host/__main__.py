@@ -9,11 +9,15 @@ import sys
 import time
 
 from . import __version__
+from .osapi import WINDOWS, service
+from .util import hostname
 
 
 def default_state_dir():
     if os.environ.get('MCD_STATE_DIR'):
         return os.environ['MCD_STATE_DIR']
+    if WINDOWS:
+        return service.state_dir()
     if os.path.isdir('/var/lib/mcd-host') or os.geteuid() == 0:
         return '/var/lib/mcd-host'
     return os.path.expanduser('~/.local/share/mcd-host')
@@ -43,7 +47,6 @@ def main(argv=None):
     a = ap.parse_args(argv)
 
     if a.cmd == 'status':
-        from . import service
         return service.cli(['status'])
     if a.cmd in ('pair', 'clients', 'allow', 'revoke') and not os.access(a.state_dir, os.W_OK):
         return via_control(a)
@@ -53,21 +56,23 @@ def main(argv=None):
     from .store import Store
 
     if a.cmd == 'serve':
+        if WINDOWS and not service.prepare_serve(a.state_dir):
+            return 0   # hosting is switched off
         host, _, port = a.listen.rpartition(':')
         server.serve(a.state_dir, host.strip('[]'), int(port))
     elif a.cmd == 'pair':
-        from . import accounts
+        from .osapi import accounts
         st = Store(os.path.join(a.state_dir, 'mcd-host.db'))
-        acc = a.accounts or ','.join(dict.fromkeys([accounts.default_account()] + ([] if a.no_root else ['root'])))
+        acc = a.accounts or accounts.default_grant(root=not a.no_root)
         code = st.new_pair_code(a.minutes, acc)
         cert, _ = server.ensure_cert(a.state_dir)
         print('Pairing code: %s %s   (valid %d minutes, one use)' % (code[:3], code[3:], a.minutes))
         print('The device may act as: %s%s' % (acc.replace('*', 'any account'),
                                                '' if 'root' in acc or '*' in acc else '   (add --as %s,root to allow root)' % acc))
-        print('Host: %s' % os.uname().nodename)
+        print('Host: %s' % hostname())
         print('The client must show this certificate fingerprint:')
         print('  ' + server.fingerprint(cert))
-        show_qr(a, os.environ.get('MCD_LISTEN', '0.0.0.0:7420'), server.fingerprint(cert), code, os.uname().nodename)
+        show_qr(a, os.environ.get('MCD_LISTEN', '0.0.0.0:7420'), server.fingerprint(cert), code, hostname())
     elif a.cmd == 'clients':
         st = Store(os.path.join(a.state_dir, 'mcd-host.db'))
         rows = st.list_clients()

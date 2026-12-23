@@ -59,7 +59,12 @@ Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags
 ; (pass /nolaunch=1 to a silent install to skip that)
 Filename: "{app}\{#AppExe}"; Parameters: "--background"; Flags: nowait runasoriginaluser; Check: RelaunchAfterSilentInstall
 
+; hosting (when it is on) was stopped to replace its files: start it again
+Filename: "{app}\{#AppExe}"; Parameters: "hosting resume"; Flags: nowait runasoriginaluser
+
 [UninstallRun]
+; stops hosting and removes its task and firewall rule; Windows asks for approval only if hosting was ever on
+Filename: "{app}\{#AppExe}"; Parameters: "hosting remove"; Flags: waituntilterminated; RunOnceId: "RemoveHosting"
 Filename: "{sys}\taskkill.exe"; Parameters: "/IM {#AppExe} /F"; Flags: runhidden; RunOnceId: "StopApp"
 
 [UninstallDelete]
@@ -70,6 +75,16 @@ Type: filesandordirs; Name: "{localappdata}\Mirror Clone Desktop\cache"
 function RelaunchAfterSilentInstall: Boolean;
 begin
   Result := WizardSilent and (ExpandConstant('{param:nolaunch|0}') = '0');
+end;
+
+{ the hosting task runs from the same files, so it has to end before they can be replaced }
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Code: Integer;
+begin
+  if FileExists(ExpandConstant('{app}\{#AppExe}')) then
+    ExecAsOriginalUser(ExpandConstant('{app}\{#AppExe}'), 'hosting pause', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Result := '';
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

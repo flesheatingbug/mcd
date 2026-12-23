@@ -53,7 +53,7 @@ class Graph(QWidget):
 class MonitorApp(AppWindow):
     app_id = 'monitor'
     title = 'System Monitor'
-    keywords = ('process', 'task', 'cpu', 'memory', 'ram', 'disk', 'kill', 'top')
+    keywords = ('process', 'task', 'cpu', 'memory', 'ram', 'disk', 'kill', 'top', 'system monitor')
     needs = 'processes'
     single = True
     default_size = (1000, 640)

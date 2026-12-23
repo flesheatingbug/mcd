@@ -12,6 +12,9 @@ LOOKS = {
              'label': 'Arch'},
     'linux': {'shell': 'gnome', 'accent': '#3584e4', 'brand': '#3584e4', 'wall_top': '#1e2430', 'wall_bottom': '#2b3a4d',
               'label': 'Linux'},
+    'windows': {'shell': 'windows', 'accent': '#0067c0', 'brand': '#4cc2ff', 'wall_top': '#0a2a66', 'wall_bottom': '#0b6fc9',
+                'label': 'Windows', 'titles': {'files': 'File Explorer', 'terminal': 'Terminal', 'monitor': 'Task Manager', 'software': 'Apps',
+                                               'editor': 'Notepad'}},
 }
 
 
@@ -23,6 +26,10 @@ def look_for(os_id, id_like=''):
         if i in ('cachyos', 'endeavouros', 'manjaro', 'garuda'):
             return dict(LOOKS['arch'], id='arch')
     return dict(LOOKS['linux'], id='linux')
+
+
+def qss(look):
+    return gnome_qss(look) + (WINDOWS_QSS % {'a': look['accent']} if look['shell'] == 'windows' else '')
 
 
 def gnome_qss(look):
@@ -91,8 +98,123 @@ QToolTip { background: #303030; color: #ffffff; border: none; padding: 4px 8px; 
 """ % {'a': a}
 
 
+# Windows 11, on top of the shared rules above
+WINDOWS_QSS = """
+#Taskbar { background: #e9eef6; border-top: 1px solid #cfd6e0; }
+#Taskbar QToolButton { background: transparent; border: none; border-radius: 6px; color: #1b1b1b; padding: 2px 8px; }
+#Taskbar QToolButton:hover { background: rgba(255,255,255,0.75); }
+#Taskbar QToolButton:pressed, #Taskbar QToolButton:checked { background: rgba(255,255,255,0.95); }
+#Taskbar QToolButton::menu-indicator { image: none; }
+#StartMenu { background: #f3f6fb; border: 1px solid #c4ccd8; border-radius: 10px; }
+#StartMenu QLabel { color: #1b1b1b; background: transparent; }
+#StartMenu QLineEdit { background: #ffffff; color: #1b1b1b; border: 1px solid #d5dbe4; border-bottom: 2px solid %(a)s; border-radius: 16px;
+    padding: 7px 16px; selection-background-color: %(a)s; }
+#StartMenu #AppTile { color: #1b1b1b; border-radius: 6px; }
+#StartMenu #AppTile:hover { background: #ffffff; }
+#StartFoot { background: #e7ecf4; border-top: 1px solid #d5dbe4; border-bottom-left-radius: 10px; border-bottom-right-radius: 10px; }
+#StartFoot QToolButton { background: transparent; border: none; border-radius: 6px; padding: 6px 12px; color: #1b1b1b; }
+#StartFoot QToolButton:hover { background: #ffffff; }
+#StartFoot QToolButton::menu-indicator { image: none; }
+
+#AppWindow { background: #f9f9f9; border: 1px solid #b5bcc6; border-radius: 8px; }
+#AppWindow[active="true"] { border: 1px solid #8a929e; }
+#HeaderBar { background: #eaf0f8; border-top-left-radius: 8px; border-top-right-radius: 8px; border-bottom: 1px solid #dde2ea; }
+#AppWindow[active="false"] #HeaderBar { background: #f3f3f3; }
+#HeaderBar QLabel#Title { font-weight: normal; color: #1b1b1b; }
+#HeaderBar QToolButton#CaptionBtn, #HeaderBar QToolButton#CaptionClose { background: transparent; border: none; border-radius: 0; padding: 0; }
+#HeaderBar QToolButton#CaptionBtn:hover { background: rgba(0,0,0,0.08); }
+#HeaderBar QToolButton#CaptionClose { border-top-right-radius: 7px; }
+#HeaderBar QToolButton#CaptionClose:hover { background: #e81123; }
+#HeaderBar QToolButton { background: transparent; border-radius: 4px; }
+#HeaderBar QToolButton:hover { background: rgba(0,0,0,0.06); }
+#AppWindow QPushButton { background: #ffffff; border: 1px solid #d1d1d1; border-radius: 4px; color: #1b1b1b; }
+#AppWindow QPushButton:hover { background: #f3f3f3; }
+#AppWindow QPushButton[suggested="true"] { background: %(a)s; border-color: %(a)s; color: white; }
+#AppWindow QPushButton[destructive="true"] { background: #c42b1c; border-color: #c42b1c; color: white; }
+#AppWindow QPushButton:disabled { color: #a0a0a0; background: #f5f5f5; border-color: #e3e3e3; }
+#AppWindow QLineEdit, #AppWindow QComboBox, #AppWindow QSpinBox { border: 1px solid #d1d1d1; border-bottom: 1px solid #8a8a8a; border-radius: 4px; color: #1b1b1b; }
+#AppWindow QLineEdit:focus { border: 1px solid #d1d1d1; border-bottom: 2px solid %(a)s; padding: 5px 8px 4px 8px; }
+#AppWindow QTreeView, #AppWindow QTableView, #AppWindow QListView { selection-background-color: #cce4f7; selection-color: #1b1b1b;
+    alternate-background-color: #ffffff; }
+#Sidebar { background: #f3f6fb; border-right: 1px solid #e2e6ec; border-bottom-left-radius: 8px; }
+#Sidebar::item { border-radius: 4px; }
+#Sidebar::item:hover { background: #e6ebf3; }
+#Sidebar::item:selected { background: #dbe4f0; color: #1b1b1b; }
+#Card { border-radius: 6px; }
+QMenu { border-radius: 6px; padding: 4px; }
+QMenu::item { border-radius: 4px; }
+QMenu::item:selected { background: #e9edf3; color: #1b1b1b; }
+"""
+
+
+def windows_wallpaper(w, h, look):
+    """Overlapping blue petals, painted here like the other wallpapers (no image files)."""
+    pm = QPixmap(max(w, 1), max(h, 1))
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    bg = QRadialGradient(QPointF(w * 0.5, h * 0.6), max(w, h) * 0.75)
+    bg.setColorAt(0, QColor('#cfe6fb'))
+    bg.setColorAt(1, QColor('#8fb8e6'))
+    p.fillRect(0, 0, w, h, bg)
+    r = min(w, h) * 0.62
+    p.translate(w * 0.5, h * 0.98)
+    for i in range(9):
+        a = -78 + i * 19.5
+        p.save()
+        p.rotate(a)
+        path = QPainterPath()
+        path.moveTo(0, 0)
+        path.cubicTo(-r * 0.42, -r * 0.35, -r * 0.34, -r * 1.05, r * 0.05, -r * 1.22)
+        path.cubicTo(r * 0.40, -r * 0.95, r * 0.32, -r * 0.30, 0, 0)
+        g = QLinearGradient(-r * 0.3, -r, r * 0.35, 0)
+        g.setColorAt(0, QColor(look['brand']))
+        g.setColorAt(0.55, QColor(look['wall_bottom']))
+        g.setColorAt(1, QColor(look['wall_top']))
+        p.setOpacity(0.88)
+        p.setPen(QPen(QColor(255, 255, 255, 50), 1.5))
+        p.setBrush(g)
+        p.drawPath(path)
+        p.restore()
+    p.end()
+    return pm
+
+
+def caption_icon(name):
+    pm = QPixmap(40, 40)
+    pm.setDevicePixelRatio(2)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setPen(QPen(QColor('#1b1b1b'), 1))
+    if name == 'min':
+        p.drawLine(QPointF(5, 10.5), QPointF(15, 10.5))
+    elif name == 'max':
+        p.drawRoundedRect(QRectF(5.5, 5.5, 9, 9), 1.5, 1.5)
+    else:
+        p.drawLine(QPointF(5.5, 5.5), QPointF(14.5, 14.5))
+        p.drawLine(QPointF(14.5, 5.5), QPointF(5.5, 14.5))
+    p.end()
+    return QIcon(pm)
+
+
+def start_icon(look):
+    """Four panes, for the start button."""
+    pm = QPixmap(64, 64)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setPen(Qt.NoPen)
+    p.setBrush(QColor(look['accent']))
+    for x in (6, 34):
+        for y in (6, 34):
+            p.drawRoundedRect(QRectF(x, y, 24, 24), 2, 2)
+    p.end()
+    return QIcon(pm)
+
+
 def wallpaper(w, h, look):
     """Abstract wallpaper painted at the drawn desktop's size (no image files)."""
+    if look['shell'] == 'windows':
+        return windows_wallpaper(w, h, look)
     pm = QPixmap(max(w, 1), max(h, 1))
     p = QPainter(pm)
     p.setRenderHint(QPainter.Antialiasing)
@@ -206,7 +328,7 @@ def file_icon(entry):
         return icon('pdf')
     if n.endswith(('.tar', '.gz', '.xz', '.zst', '.zip', '.7z', '.bz2', '.deb')):
         return icon('archive')
-    if n.endswith(('.sh', '.py', '.pl', '.rb')):
+    if n.endswith(('.sh', '.py', '.pl', '.rb', '.ps1', '.bat', '.cmd')):
         return icon('script')
     return icon('file')
 

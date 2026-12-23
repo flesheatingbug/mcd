@@ -10,7 +10,7 @@ ACTIVE_COL = {'active': '#26a269', 'failed': '#c01c28', 'activating': '#e5a50a',
 class ServicesApp(AppWindow):
     app_id = 'services'
     title = 'Services'
-    keywords = ('systemd', 'service', 'daemon', 'unit', 'journal')
+    keywords = ('systemd', 'service', 'daemon', 'unit', 'journal', 'windows services')
     needs = 'systemd'
     single = True
     default_size = (1000, 620)
@@ -39,7 +39,7 @@ class ServicesApp(AppWindow):
         self.t.itemDoubleClicked.connect(lambda *_: self.journal())
         lay.addWidget(self.t, 1)
         self.btns = {a: button(a.capitalize(), lambda _=False, a=a: self.act(a)) for a in ('start', 'stop', 'restart', 'enable', 'disable')}
-        self.b_journal = button('Journal', self.journal)
+        self.b_journal = button('Events' if desk.windows_look else 'Journal', self.journal)
         self.b_status = button('Status', self.status_view)
         self.summary = QLabel()
         self.summary.setObjectName('Muted')
@@ -108,7 +108,7 @@ class ServicesApp(AppWindow):
         def load(view):
             self.session.get('/api/services/journal', lambda r, e: view.set_text(r['text'] if r else str(e)),
                              owner=view, name=s['name'], lines=1000)
-        self.desk.show_window(TextViewer(self.desk, 'Journal: ' + s['name'], load))
+        self.desk.show_window(TextViewer(self.desk, self.b_journal.text() + ': ' + s['name'], load))
 
     def status_view(self):
         s = self.t.current_data()

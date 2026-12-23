@@ -66,7 +66,7 @@ class SettingsApp(AppWindow):
         self.form.addRow(big)
         mem = i['memory']
         rows = [('Operating system', '%s %s (%s)' % (o['name'], o['version'], o['codename']) if o['codename'] else o['pretty']),
-                ('Kernel', '%s (%s)' % (o['kernel'], o['arch'])), ('Desktop', i.get('desktop') or 'None (headless)'),
+                ('Kernel', '%s (%s)' % (o['kernel'], o['arch'])), ('Desktop', {'windows': 'Windows'}.get(i.get('desktop'), i.get('desktop') or 'None (headless)')),
                 ('Processor', '%s × %d' % (i['cpu']['model'], i['cpu']['cores'])), ('Memory', theme.human(mem['total'])),
                 ('Disk', ', '.join('%s %s' % (d['mount'], theme.human(d['total'])) for d in i['disks'])),
                 ('Uptime', _uptime(i['uptime'])), ('Agent', 'mcd-host %s, running as %s' % (i['agent']['version'], i['agent']['user'])),

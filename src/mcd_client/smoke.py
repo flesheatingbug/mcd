@@ -14,7 +14,7 @@ def run(out):
         names = [m.name for p, pre in ((mcd_client, 'mcd_client.'), (mcd_host, 'mcd_host.'))
                  for m in pkgutil.walk_packages(p.__path__, pre)]
         for n in names:
-            if not n.endswith('__main__'):
+            if not n.endswith('__main__') and not n.startswith('mcd_host.win'):   # Windows only
                 importlib.import_module(n)
         from PySide6.QtWidgets import QApplication
         app = QApplication([])

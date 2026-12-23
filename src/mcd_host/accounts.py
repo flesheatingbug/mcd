@@ -17,6 +17,23 @@ def default_account():
         return pwd.getpwuid(os.geteuid()).pw_name
 
 
+def default_grant(user=None, root=True):
+    """What a new device may act as when nobody chose."""
+    return ','.join(dict.fromkeys([user or default_account()] + (['root'] if root else [])))
+
+
+def home(name):
+    return pwd.getpwnam(name).pw_dir
+
+
+def account_name(p):
+    return p.pw_name
+
+
+def can_manage_accounts():
+    return os.geteuid() == 0
+
+
 def groups_of(name):
     try:
         pw = pwd.getpwnam(name)
@@ -38,6 +55,10 @@ def is_admin(name):
 
 def can_docker(name):
     return is_admin(name) or 'docker' in groups_of(name)
+
+
+def can_read_logs(name):
+    return is_admin(name) or bool({'adm', 'systemd-journal'} & set(groups_of(name)))
 
 
 def _locked(name):

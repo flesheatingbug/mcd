@@ -18,7 +18,7 @@ import time
 import urllib.request
 
 from . import __version__
-from .util import ApiError
+from .util import ApiError, is_root
 
 log = logging.getLogger('mcd-host')
 REPO = os.environ.get('MCD_UPDATE_REPO', 'flesheatingbug/mcd')
@@ -61,7 +61,7 @@ def auto_enabled():
 
 
 def set_auto(on):
-    if os.geteuid() != 0:
+    if not is_root():
         raise ApiError(403, 'Only root can change automatic updates.')
     try:
         with open(DEFAULTS) as f:
@@ -112,7 +112,7 @@ def status():
 def apply(manifest=None):
     """Download, verify and install the Linux release. Root only. Returns at once; the
     installer runs in its own systemd unit because it restarts this service."""
-    if os.geteuid() != 0:
+    if not is_root():
         raise ApiError(403, 'Updating needs root (run: sudo mcd update).')
     if state['installing']:
         raise ApiError(409, 'An update is already being installed.')
@@ -178,7 +178,7 @@ def cli(argv):
     a = ap.parse_args(argv)
     if a.if_auto and not auto_enabled():
         return 0
-    if os.geteuid() != 0:
+    if not is_root():
         from . import control
         try:
             if a.auto:

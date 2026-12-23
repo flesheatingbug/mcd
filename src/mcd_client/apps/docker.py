@@ -166,4 +166,4 @@ class DockerApp(AppWindow):
         c = self.ct.current_data()
         if c:
             self.desk.open_app('terminal', title='Shell: ' + c['name'],
-                               command="exec docker exec -it %s sh -c 'command -v bash >/dev/null && exec bash || exec sh'" % c['id'])
+                               command=('' if self.desk.windows_look else 'exec ') + "docker exec -it %s sh -c 'command -v bash >/dev/null && exec bash || exec sh'" % c['id'])

@@ -106,6 +106,8 @@ private val LOOKS = mapOf(
     "arch" to Look("gnome", Color(0xFF1793D1), Color(0xFF1793D1), Color(0xFF0F1A24), Color(0xFF123A52), "Arch"),
     "fedora" to Look("gnome", Color(0xFF3C6EB4), Color(0xFF51A2DA), Color(0xFF0B1F3A), Color(0xFF294172), "Fedora"),
     "linux" to Look("gnome", Color(0xFF3584E4), Color(0xFF3584E4), Color(0xFF1E2430), Color(0xFF2B3A4D), "Linux"),
+    // a taskbar along the bottom with a menu above it: Plasma's layout in Windows 11's colours
+    "windows" to Look("plasma", Color(0xFF0067C0), Color(0xFF4CC2FF), Color(0xFF8FB8E6), Color(0xFF0B4FA8), "Windows"),
 )
 
 fun lookFor(info: JSONObject?, osId: String, pref: String): Look {
@@ -115,6 +117,7 @@ fun lookFor(info: JSONObject?, osId: String, pref: String): Look {
         LOOKS[i] ?: if (i in setOf("cachyos", "endeavouros", "manjaro", "garuda")) LOOKS["arch"] else null
     } ?: LOOKS["linux"]!!
     val plasma = when (pref) { "plasma" -> true; "gnome" -> false; else -> info?.optString("desktop") == "kde" }
+    if (l.label == "Windows") return l
     if (plasma) l = l.copy(shell = "plasma", accent = Color(0xFF3DAEE9), wallTop = Color(0xFF0E2A47), wallBottom = Color(0xFF1D5C8C))
     return l
 }
@@ -156,7 +159,7 @@ val APPS: List<AppDef> = listOf(
     AppDef("monitor", "System Monitor", Icons.Default.Memory, Color(0xFF26A269)) { d, w -> MonitorApp(d, w) },
     AppDef("software", "Software", Icons.Default.ShoppingBag, Color(0xFFE66100), { it?.optJSONObject("features")?.let { f -> !f.isNull("packages") } != false }) { d, w -> SoftwareApp(d, w) },
     AppDef("editor", "Text Editor", Icons.Default.TextSnippet, Color(0xFF9141AC)) { d, w -> EditorApp(d, w) },
-    AppDef("users", "Users & Groups", Icons.Default.Group, Color(0xFF865E3C)) { d, w -> UsersApp(d, w) },
+    AppDef("users", "Users & Groups", Icons.Default.Group, Color(0xFF865E3C), { it?.optJSONObject("features")?.optBoolean("users", true) != false }) { d, w -> UsersApp(d, w) },
     AppDef("settings", "Settings", Icons.Default.Settings, Color(0xFF5E5C64)) { d, w -> SettingsApp(d, w) },
     AppDef("logs", "Logs", Icons.Default.Inventory2, Color(0xFF77767B), { false }) { d, w -> TextViewerApp(d, w) },
 )

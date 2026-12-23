@@ -7,6 +7,14 @@ from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QHeaderView, QLin
 from ..wm import AppWindow
 
 
+def shown_path(desk, path):
+    """A host path the way its OS writes it: /C:/Users is C:\\Users on a Windows host."""
+    if not desk.windows_look or not path or path == '/':
+        return path
+    p = path[1:] if path[:1] == '/' and path[:2] != '//' else path
+    return p.replace('/', '\\') + ('\\' if p.endswith(':') else '')
+
+
 def button(text, fn, kind=None, tip=None):
     b = QPushButton(text)
     if kind:

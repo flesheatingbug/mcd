@@ -194,7 +194,7 @@ fun FilesApp(desk: Desk, win: Win) {
         }
         LoadBox(list, Modifier.weight(1f)) { j ->
             val entries = (j.optJSONArray("entries")?.objects() ?: emptyList())
-                .filter { hidden || !it.optString("name").startsWith(".") }
+                .filter { hidden || !(it.optString("name").startsWith(".") || it.optBoolean("hidden")) }
                 .sortedWith(compareBy<JSONObject> { it.optString("type") !in setOf("dir", "dirlink") }.thenBy { it.optString("name").lowercase() })
             if (entries.isEmpty()) mcd.android.ui.Message("This folder is empty.", Modifier.fillMaxSize())
             LazyColumn(Modifier.fillMaxSize()) {
@@ -250,8 +250,10 @@ fun FilesApp(desk: Desk, win: Win) {
                     KeyValue("Type", e.optString("type") + (e.optString("mime").takeIf { it.isNotEmpty() && it != "null" }?.let { " ($it)" } ?: ""))
                     KeyValue("Size", size(e.optLong("size")))
                     KeyValue("Modified", date(e.optDouble("mtime")))
-                    KeyValue("Permissions", e.optString("mode"))
-                    KeyValue("Owner", "${e.optString("owner")}:${e.optString("group")}")
+                    if (e.optString("owner").isNotEmpty()) {
+                        KeyValue("Permissions", e.optString("mode"))
+                        KeyValue("Owner", "${e.optString("owner")}:${e.optString("group")}")
+                    }
                     e.optString("target").takeIf { it.isNotEmpty() && it != "null" }?.let { KeyValue("Points to", it) }
                 }
             })
