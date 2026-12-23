@@ -224,7 +224,7 @@ def others_process(api, pw, folder):
     start_as puts this sign-in's id in the host's token too, and Windows lets a sign-in end its own processes.)"""
     ps = lambda c: subprocess.run(['powershell', '-NoProfile', '-Command', c], capture_output=True, text=True, errors='replace')  # noqa: E731
     out = os.path.join(folder, 'logon.txt')
-    start_as('mcdtest', pw, ['cmd.exe', '/c', 'whoami /groups > "%s"' % out], folder)
+    start_as('mcdtest', pw, ['cmd.exe', '/c', 'whoami', '/groups', '>', out], folder)
     time.sleep(3)
     print('sign-in id here:', subprocess.run(['whoami', '/logonid'], capture_output=True, text=True).stdout.strip())
     print('sign-in ids of a program started like the host:', [x[x.index('S-1-5-5-'):].split()[0]
