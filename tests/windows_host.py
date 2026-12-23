@@ -224,11 +224,11 @@ def others_process(api, pw, folder):
     start_as puts this sign-in's id in the host's token too, and Windows lets a sign-in end its own processes.)"""
     ps = lambda c: subprocess.run(['powershell', '-NoProfile', '-Command', c], capture_output=True, text=True, errors='replace')  # noqa: E731
     out = os.path.join(folder, 'logon.txt')
-    start_as('mcdtest', pw, ['cmd.exe', '/c', 'whoami', '/groups', '>', out], folder)
+    start_as('mcdtest', pw, ['cmd.exe', '/c', 'whoami', '/logonid', '>', out], folder)
     time.sleep(3)
-    print('sign-in id here:', subprocess.run(['whoami', '/logonid'], capture_output=True, text=True).stdout.strip())
-    print('sign-in ids of a program started like the host:', [x[x.index('S-1-5-5-'):].split()[0]
-                                                              for x in open(out, errors='replace') if 'S-1-5-5-' in x])
+    here = subprocess.run(['whoami', '/logonid'], capture_output=True, text=True).stdout.strip()
+    there = open(out, errors='replace').read().strip()
+    check("a program started by start_as shares this script's sign-in", here == there, '%s, %s' % (here, there))
     r = ps("Register-ScheduledTask mcd-victim -Force -Action (New-ScheduledTaskAction -Execute ping.exe -Argument '-n 600 127.0.0.1') "
            "-Principal (New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType S4U -RunLevel Highest) | Out-Null; "
            "Start-ScheduledTask mcd-victim; Start-Sleep 3; (Get-Process ping).Id")
